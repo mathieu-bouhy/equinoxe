@@ -40,17 +40,17 @@ const money = new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR
 type Props = { plan: GimiBudgetPlan; report?: GimiBudgetAccountSourceReport; group: GimiBudgetAccountGroup; editable: boolean; loading: boolean; error: boolean; onChange: (value: GimiBudgetPlan) => void };
 const methodOptions = (group: GimiBudgetAccountGroup): Array<[GimiBudgetAccountMethod, string]> => group === 'salesPurchases'
   ? [['department', 'Suivant hyp. département'], ['growth', 'Autre % de croissance / décroissance'], ['exception', 'Exception (+/− montant)']]
-  : [['pending', 'À définir'], ['indexation', '% de variation 2027 / indexation des coûts'], ['absolute', 'Montant 2027 fixé'], ['notRenewed', 'Non reconduit en 2027']];
+  : [['category', 'Suivant hyp. générale'], ['growth', 'Autre hypothèse de croissance / variation'], ['exception', 'Exception (+/− montant)']];
 
 export function GimiBudgetAccounts({ plan, report, group, editable, loading, error, onChange }: Props) {
   const [search, setSearch] = useState('');
   const savedBySource = new Map(plan.accountPlanning.lines.filter(line => line.group === group && line.sourceAccountId).map(line => [line.sourceAccountId, line]));
   const sourceLines = (report?.accounts ?? []).map(source => {
     const saved = savedBySource.get(source.id);
-    if (saved) return { ...saved, exceptionAmount2027: saved.exceptionAmount2027 ?? null, method: group === 'salesPurchases' && saved.method === 'pending' ? 'department' as const : group === 'salesPurchases' && saved.method === 'indexation' ? 'growth' as const : group === 'operating' && saved.method === 'growth' ? 'indexation' as const : saved.method };
+    if (saved) return { ...saved, exceptionAmount2027: saved.exceptionAmount2027 ?? null, method: group === 'salesPurchases' && saved.method === 'pending' ? 'department' as const : group === 'salesPurchases' && saved.method === 'indexation' ? 'growth' as const : group === 'operating' && (saved.method === 'pending' || saved.method === 'indexation' && saved.indexationRate === null) ? 'category' as const : group === 'operating' && saved.method === 'indexation' ? 'growth' as const : saved.method };
     return { id: `odoo-${source.id}`, sourceAccountId: source.id, accountCode: source.code, accountLabel: source.label, group,
       department: source.suggestedDepartment, subcategory: source.suggestedSubcategory, category: source.suggestedCategory,
-      method: group === 'salesPurchases' ? 'department' : 'pending', indexationRate: null, absolute2027: null, exceptionAmount2027: null, note: '', manual: false } satisfies GimiBudgetAccountAssumption;
+      method: group === 'salesPurchases' ? 'department' : 'category', indexationRate: null, absolute2027: null, exceptionAmount2027: null, note: '', manual: false } satisfies GimiBudgetAccountAssumption;
   });
   const manualLines = plan.accountPlanning.lines.filter(line => line.group === group && line.manual);
   const sourceById = new Map((report?.accounts ?? []).map(line => [line.id, line]));
@@ -80,7 +80,7 @@ export function GimiBudgetAccounts({ plan, report, group, editable, loading, err
   const remove = (id: string) => onChange({ ...plan, accountPlanning: { ...plan.accountPlanning, lines: plan.accountPlanning.lines.filter(line => line.id !== id) } });
   const add = () => onChange({ ...plan, accountPlanning: { ...plan.accountPlanning, lines: [...plan.accountPlanning.lines, {
     id: crypto.randomUUID(), sourceAccountId: null, accountCode: '', accountLabel: 'Nouveau poste', group,
-    department: 'other', subcategory: 'other', category: 'other', method: group === 'salesPurchases' ? 'exception' : 'absolute', indexationRate: null,
+    department: 'other', subcategory: 'other', category: 'other', method: 'exception', indexationRate: null,
     absolute2027: null, exceptionAmount2027: null, note: '', manual: true,
   }] } });
   const updateDepartmentRate = (key: GimiBudgetAccountDepartment, value: number | null) => onChange({ ...plan, accountPlanning: { ...plan.accountPlanning, departmentRates: { ...plan.accountPlanning.departmentRates, [key]: value } } });
@@ -93,7 +93,13 @@ export function GimiBudgetAccounts({ plan, report, group, editable, loading, err
     return [department, { revenue2026, purchases2026, purchaseRate2026: revenue2026 > 0 ? purchases2026 / revenue2026 : null }];
   })) as Record<GimiBudgetAccountDepartment, { revenue2026: number; purchases2026: number; purchaseRate2026: number | null }>, [sourceLines, sourceById]);
   const departmentDefaults = useMemo(() => group === 'salesPurchases' ? gimiBudgetDepartmentDefaultValues(sourceLines, report?.accounts ?? [], plan.accountPlanning) : new Map<string, number | null>(), [group, sourceLines, report?.accounts, plan.accountPlanning]);
-  const completed = rows.filter(line => gimiBudgetAccountValue(line, sourceById.get(line.sourceAccountId ?? '')?.amount2026 ?? null, plan.accountPlanning, departmentDefaults.get(line.id)) !== null).length;
+  const defaultValue = (line: GimiBudgetAccountAssumption, amount2026: number | null) => group === 'salesPurchases'
+    ? departmentDefaults.get(line.id)
+    : amount2026 === null || plan.accountPlanning.categoryRates[line.category] === null ? null : amount2026 * (1 + plan.accountPlanning.categoryRates[line.category]!);
+  const completed = rows.filter(line => {
+    const amount2026 = sourceById.get(line.sourceAccountId ?? '')?.amount2026 ?? null;
+    return gimiBudgetAccountValue(line, amount2026, plan.accountPlanning, defaultValue(line, amount2026)) !== null;
+  }).length;
 
   if (loading) return <LoadingState />;
   if (error || !report) return <ErrorState message="Impossible de lire les comptes actifs dans Odoo." />;
@@ -105,7 +111,7 @@ export function GimiBudgetAccounts({ plan, report, group, editable, loading, err
       <div className="account-budget-status"><span>{completed} / {rows.length}</span><small>lignes calculables</small><span>Clôture {report.lastClosedMonth}</span><small>2026 extrapolé</small></div>
     </Card>
     <Card className="account-budget-rates">
-      <div className="card-title-row"><div><p className="eyebrow">Hypothèses générales</p><h2>{group === 'salesPurchases' ? 'CA, achats et marge par département' : '% de variation 2027 / Indexation des coûts 2027'}</h2><p>{group === 'salesPurchases' ? 'Ces hypothèses alimentent automatiquement les lignes laissées sur « Suivant hyp. département ».' : 'Un taux saisi directement sur un compte remplace le taux général.'}</p></div></div>
+      <div className="card-title-row"><div><p className="eyebrow">Hypothèses générales</p><h2>{group === 'salesPurchases' ? 'CA, achats et marge par département' : '% de variation 2027 / Indexation des coûts 2027'}</h2><p>{group === 'salesPurchases' ? 'Ces hypothèses alimentent automatiquement les lignes laissées sur « Suivant hyp. département ».' : 'Ces taux alimentent automatiquement les lignes laissées sur « Suivant hyp. générale ».'}</p></div></div>
       {group === 'salesPurchases'
         ? <div className="account-rate-duo">
           <section className="account-rate-section"><h3>Taux de croissance du CA par département</h3><div className="account-rate-grid">{departmentOrder.map(key => <label key={key}><span>{departmentLabels[key]}</span><div className="rate-input"><Input type="number" step="0.1" value={plan.accountPlanning.departmentRates[key] === null ? '' : plan.accountPlanning.departmentRates[key]! * 100} placeholder="—" disabled={!editable} onChange={event => updateDepartmentRate(key, event.target.value === '' ? null : Number(event.target.value) / 100)} /><span>%</span></div></label>)}</div></section>
@@ -120,8 +126,8 @@ export function GimiBudgetAccounts({ plan, report, group, editable, loading, err
       <div className="card-title-row account-budget-toolbar"><div><p className="eyebrow">Revue ligne par ligne</p><h2>Construction du budget 2027</h2><p>Montants en EUR. Une hypothèse non définie reste vide : elle n’est jamais assimilée à zéro.{group === 'salesPurchases' ? ' Le montant d’une exception est ajouté algébriquement au budget calculé (+/−).' : ''}</p></div><div className="account-budget-actions"><label className="account-budget-search"><Search size={15} /><Input value={search} placeholder="Compte ou libellé" onChange={event => setSearch(event.target.value)} /></label>{editable && <Button variant="secondary" onClick={add}><Plus size={16} />Ajouter un poste</Button>}</div></div>
       <div className="budget-table-wrap"><table className="account-budget-table"><thead><tr><th>Compte</th><th>Libellé Odoo</th><th>{group === 'salesPurchases' ? 'Activité' : 'Sous-catégorie'}</th>{group === 'salesPurchases' && <th>Sous-catégorie</th>}<th>2025</th><th>2026 extrapolé</th><th>Méthode</th><th>% ou montant</th><th>Budget 2027</th><th>Hypothèse / commentaire</th><th></th></tr></thead><tbody>{visible.map(line => {
         const source = sourceById.get(line.sourceAccountId ?? '');
-        const departmentDefault = departmentDefaults.get(line.id);
-        const value = gimiBudgetAccountValue(line, source?.amount2026 ?? null, plan.accountPlanning, departmentDefault);
+        const lineDefault = defaultValue(line, source?.amount2026 ?? null);
+        const value = gimiBudgetAccountValue(line, source?.amount2026 ?? null, plan.accountPlanning, lineDefault);
         const grouping = group === 'salesPurchases'
           ? `${line.accountCode.startsWith('7') ? 'Revenus' : 'Achats'} · ${departmentLabels[line.department]} · ${salesSubcategoryLabels[line.subcategory]}`
           : `Classe ${line.accountCode.slice(0, 2) || '—'} · ${categoryLabels[line.category]}`;
@@ -134,7 +140,7 @@ export function GimiBudgetAccounts({ plan, report, group, editable, loading, err
           {group === 'salesPurchases' && <td><span className="account-info-label">{salesSubcategoryLabels[line.subcategory]}</span></td>}
           <td className="amount-cell">{source?.amount2025 == null ? '—' : money.format(source.amount2025)}</td><td className="amount-cell">{source?.amount2026 == null ? '—' : money.format(source.amount2026)}</td>
           <td><Select value={line.method} disabled={!editable} onChange={event => upsert(line, { method: event.target.value as GimiBudgetAccountMethod })}>{methodOptions(group).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select></td>
-          <td>{line.method === 'indexation' || line.method === 'growth' ? <div className="rate-input"><Input type="number" step="0.1" value={line.indexationRate === null ? '' : line.indexationRate * 100} placeholder={line.group === 'salesPurchases' ? 'Autre taux' : 'taux général'} disabled={!editable} onChange={event => upsert(line, { indexationRate: event.target.value === '' ? null : Number(event.target.value) / 100 })} /><span>%</span></div> : line.method === 'exception' ? <Input type="number" step="100" value={line.exceptionAmount2027 ?? ''} placeholder="Ex. +1000 / -1000" disabled={!editable} onChange={event => upsert(line, { exceptionAmount2027: event.target.value === '' ? null : Number(event.target.value) })} /> : line.method === 'absolute' ? <Input type="number" min="0" step="100" value={line.absolute2027 ?? ''} placeholder="Montant" disabled={!editable} onChange={event => upsert(line, { absolute2027: event.target.value === '' ? null : Math.abs(Number(event.target.value)) })} /> : line.method === 'department' ? <span className="muted">{line.accountCode.startsWith('6') && plan.accountPlanning.departmentPurchaseRates[line.department] !== null ? 'Ratio achats / CA' : 'Taux du département'}</span> : <span className="muted">—</span>}</td>
+          <td>{line.method === 'indexation' || line.method === 'growth' ? <div className="rate-input"><Input type="number" step="0.1" value={line.indexationRate === null ? '' : line.indexationRate * 100} placeholder="Autre taux" disabled={!editable} onChange={event => upsert(line, { indexationRate: event.target.value === '' ? null : Number(event.target.value) / 100 })} /><span>%</span></div> : line.method === 'exception' ? <Input type="number" step="100" value={line.exceptionAmount2027 ?? ''} placeholder="Ex. +1000 / -1000" disabled={!editable} onChange={event => upsert(line, { exceptionAmount2027: event.target.value === '' ? null : Number(event.target.value) })} /> : line.method === 'absolute' ? <Input type="number" min="0" step="100" value={line.absolute2027 ?? ''} placeholder="Montant" disabled={!editable} onChange={event => upsert(line, { absolute2027: event.target.value === '' ? null : Math.abs(Number(event.target.value)) })} /> : line.method === 'department' ? <span className="muted">{line.accountCode.startsWith('6') && plan.accountPlanning.departmentPurchaseRates[line.department] !== null ? 'Ratio achats / CA' : 'Taux du département'}</span> : line.method === 'category' ? <span className="muted">Taux général</span> : <span className="muted">—</span>}</td>
           <td className="amount-cell budget-2027-cell">{value === null ? '—' : money.format(value)}</td><td><Input value={line.note} placeholder="Justification ou point à confirmer" disabled={!editable} onChange={event => upsert(line, { note: event.target.value })} /></td><td>{line.manual && editable ? <button className="icon-button" aria-label={`Supprimer ${line.accountLabel}`} onClick={() => remove(line.id)}><Trash2 size={16} /></button> : null}</td>
         </tr></Fragment>;
       })}{!visible.length && <tr><td className="empty-row" colSpan={group === 'salesPurchases' ? 11 : 10}>Aucun compte ne correspond à la recherche.</td></tr>}</tbody></table></div>

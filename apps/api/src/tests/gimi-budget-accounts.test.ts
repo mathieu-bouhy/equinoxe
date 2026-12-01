@@ -45,8 +45,10 @@ test('le calcul 2027 conserve les signes et refuse les hypothèses incomplètes'
   expect(gimiBudgetAccountValue({...base,method:'absolute',absolute2027:1200},-1000,planning)).toBe(-1200);
   expect(gimiBudgetAccountValue({...base,accountCode:'740000',method:'absolute',absolute2027:1200},1000,planning)).toBe(1200);
   expect(gimiBudgetAccountValue({...base,method:'notRenewed'},-1000,planning)).toBe(0);
-  planning.categoryGrowthRates.rent=.08;
-  expect(gimiBudgetAccountValue({...base,method:'growth',indexationRate:null},-1000,planning)).toBe(-1080);
+  const generalDefault=-1080;
+  expect(gimiBudgetAccountValue({...base,method:'category',indexationRate:null},-1000,planning,generalDefault)).toBe(-1080);
+  expect(gimiBudgetAccountValue({...base,method:'growth',indexationRate:.05},-1000,planning,generalDefault)).toBe(-1050);
+  expect(gimiBudgetAccountValue({...base,method:'exception',exceptionAmount2027:-100},-1000,planning,generalDefault)).toBe(-1180);
   const revenue={...base,accountCode:'700001',group:'salesPurchases' as const,department:'fireInstallation' as const,method:'department' as const,indexationRate:null};
   expect(gimiBudgetAccountValue(revenue,1000,planning,1120)).toBe(1120);
   expect(gimiBudgetAccountValue({...revenue,method:'growth',indexationRate:-.05},1000,planning,1120)).toBe(950);

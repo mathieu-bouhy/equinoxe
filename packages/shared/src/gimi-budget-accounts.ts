@@ -1,5 +1,5 @@
 export type GimiBudgetAccountGroup='salesPurchases'|'operating';
-export type GimiBudgetAccountMethod='department'|'exception'|'pending'|'growth'|'indexation'|'absolute'|'notRenewed';
+export type GimiBudgetAccountMethod='department'|'category'|'exception'|'pending'|'growth'|'indexation'|'absolute'|'notRenewed';
 export type GimiBudgetAccountDepartment='fireInstallation'|'fireMaintenance'|'intrusion'|'led'|'other';
 export type GimiBudgetSalesSubcategory='installation'|'supply'|'repair'|'contract'|'goods'|'subcontracting'|'stockVariation'|'ancillary'|'other';
 export type GimiBudgetOperatingCategory='rent'|'insurance'|'energy'|'maintenance'|'fees'|'vehicles'|'itTelecom'|'marketing'|'travel'|'temporaryStaff'|'taxes'|'losses'|'penalties'|'subsidies'|'recoveries'|'recharges'|'employeeContributions'|'operatingIncome'|'other';
@@ -90,11 +90,11 @@ export function gimiBudgetDepartmentDefaultValues(lines:GimiBudgetAccountAssumpt
   return values;
 }
 
-export function gimiBudgetAccountValue(line:GimiBudgetAccountAssumption,amount2026:number|null,planning:GimiBudgetAccountPlanning,departmentDefault?:number|null){
-  if(line.method==='department')return departmentDefault??null;
+export function gimiBudgetAccountValue(line:GimiBudgetAccountAssumption,amount2026:number|null,planning:GimiBudgetAccountPlanning,defaultValue?:number|null){
+  if(line.method==='department'||line.method==='category')return defaultValue??null;
   if(line.method==='exception'){
     if(line.exceptionAmount2027===null)return null;
-    return (departmentDefault??0)+line.exceptionAmount2027;
+    return (defaultValue??0)+line.exceptionAmount2027;
   }
   if(line.method==='pending')return null;
   if(line.method==='notRenewed')return 0;
@@ -104,7 +104,6 @@ export function gimiBudgetAccountValue(line:GimiBudgetAccountAssumption,amount20
     return line.accountCode.startsWith('6')?-magnitude:magnitude;
   }
   if(amount2026===null)return null;
-  const defaultRate=line.group==='salesPurchases'?null:line.method==='growth'?planning.categoryGrowthRates[line.category]:planning.categoryRates[line.category];
-  const rate=line.indexationRate??defaultRate;
+  const rate=line.indexationRate;
   return rate===null?null:amount2026*(1+rate);
 }
