@@ -18,7 +18,7 @@ test('budget Gimi persistant, validé et protégé contre les écrasements concu
   const gimi=(await store.companies.read()).find(company=>company.slug==='gimi')!;
   const initial=await call(`/v1/companies/${gimi.id}/budget-plan`,'GET',undefined,cookie),plan=(await initial.json()).data;
   expect(initial.status).toBe(200);expect(plan.baseDate).toBe('2026-10-31');expect(plan.scenarios.neutral.values.growth['2027']).toBe(.12);expect(plan.salaryIndexation.cp14901).toBeNull();
-  expect(plan.salaryIncreases).toEqual([]);expect(plan.accountPlanning.categoryGrowthRates.rent).toBeNull();expect(plan.accountPlanning.categoryRates.itTelecom).toBeNull();
+  expect(plan.salaryIncreases).toEqual([]);expect(plan.accountPlanning.categoryGrowthRates.rent).toBeNull();expect(plan.accountPlanning.categoryRates.itTelecom).toBeNull();expect(plan.accountPlanning.departmentPurchaseRates.fireInstallation).toBeNull();
   expect(plan.decisions.seasonality).toBe(false);expect(plan.capexBudget.vehicles['2027']).toBeNull();
   expect(plan.debtForecast.cbc['2027']).toBe(330000);expect(plan.debtForecast.mbpGroupReference['2031']).toBe(149000);expect(plan.debtForecast.mbp1['2027']).toBeNull();
   expect(plan.directorCompensationSchedule).toBeUndefined();expect(plan.ebitdaReference).toBeUndefined();
