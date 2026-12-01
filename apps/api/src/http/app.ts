@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { loadPartnerRankings } from '../services/partner-rankings';
+import { loadBoardPresentation } from '../services/board-presentation';
 import { loadGimiCapex } from '../services/gimi-capex';
 import { loadLonneuxHistoricalCapex } from '../services/lonneux-capex';
 import { loadGimiCashFlow } from '../services/gimi-cash-flow';
@@ -213,6 +214,12 @@ const cashFlowMatch=path.match(/^\/v1\/companies\/([^/]+)\/cash-flow$/);if(cashF
   return secured(json(company.slug==='gimi'?await loadGimiCashFlow(connector,years,ownSections,asOf??`${Math.max(...years)}-12-31`,ownBfr):await connector.getCashFlow(years,ownSections,asOf,ownBfr)));
  }
 
+ const boardMatch=path.match(/^\/v1\/companies\/([^/]+)\/board-presentation$/);
+ if(boardMatch&&method==='GET'){
+  const company=await companyFor(user,boardMatch[1]);if(!company)return secured(fail('FORBIDDEN','Accès à cette société refusé.',403));
+  if(company.slug!=='gimi'||company.connectorType!=='odoo')return secured(fail('NOT_AVAILABLE','Présentation Board disponible pour GIMI uniquement.',409));
+  return secured(json(await loadBoardPresentation(odooFor(company),store,company.id)));
+ }
  const entryMatch=path.match(/^\/v1\/companies\/([^/]+)\/profit-loss\/accounts\/([^/]+)\/entries$/);
  if(entryMatch&&method==='GET'){
   const company=await companyFor(user,entryMatch[1]);if(!company)return secured(fail('FORBIDDEN','Accès à cette société refusé.',403));

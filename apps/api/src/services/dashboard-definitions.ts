@@ -14,5 +14,6 @@ export function reportingDashboards(company: Company, definitions: DashboardDefi
   if(['gimi','lonneux'].includes(company.slug))for(const [slug,label] of [['tresorerie-clients','Trésorerie clients'],['tresorerie-fournisseurs','Trésorerie fournisseurs'],['synthese-cash','Synthèse cash']]){
     if(!rows.some(row=>row.slug===slug))rows.push({id:`${company.id}-${slug}`,companyId:company.id,slug,label,order:rows.length+1,status:'active'});
   }
+  if(company.slug==='gimi'&&!rows.some(d=>d.slug==='presentation-board'))rows.push({id:`${company.id}-board`,companyId:company.id,slug:'presentation-board',label:'Présentation Board',order:rows.length+1,status:'active'});
   return rows;
 }
