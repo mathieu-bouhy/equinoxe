@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gimiBudgetAccountPlanningDefaults, gimiBudgetAccountValue, type GimiBudgetAccountAssumption } from '@equinoxe/shared';
+import { gimiBudgetAccountPlanningDefaults, gimiBudgetAccountValue, gimiBudgetDepartmentDefaultValues, type GimiBudgetAccountAssumption, type GimiBudgetAccountSourceLine } from '@equinoxe/shared';
 import type { OdooConnector } from '../connectors/odoo';
 import { loadGimiBudgetAccounts, suggestGimiBudgetCategory, suggestGimiBudgetDepartment, suggestGimiBudgetSalesSubcategory } from '../services/gimi-budget-accounts';
 
@@ -39,7 +39,7 @@ test('les catégories fournies servent de suggestions modifiables',()=>{
 });
 
 test('le calcul 2027 conserve les signes et refuse les hypothèses incomplètes',()=>{
-  const planning=gimiBudgetAccountPlanningDefaults(),base:GimiBudgetAccountAssumption={id:'1',sourceAccountId:'1',accountCode:'610001',accountLabel:'Loyer',group:'operating',department:'other',subcategory:'other',category:'rent',method:'indexation',indexationRate:.03,absolute2027:null,note:'',manual:false};
+  const planning=gimiBudgetAccountPlanningDefaults(),base:GimiBudgetAccountAssumption={id:'1',sourceAccountId:'1',accountCode:'610001',accountLabel:'Loyer',group:'operating',department:'other',subcategory:'other',category:'rent',method:'indexation',indexationRate:.03,absolute2027:null,exceptionAmount2027:null,note:'',manual:false};
   expect(gimiBudgetAccountValue(base,-1000,planning)).toBe(-1030);
   expect(gimiBudgetAccountValue({...base,indexationRate:null},-1000,planning)).toBeNull();
   expect(gimiBudgetAccountValue({...base,method:'absolute',absolute2027:1200},-1000,planning)).toBe(-1200);
@@ -47,6 +47,24 @@ test('le calcul 2027 conserve les signes et refuse les hypothèses incomplètes'
   expect(gimiBudgetAccountValue({...base,method:'notRenewed'},-1000,planning)).toBe(0);
   planning.categoryGrowthRates.rent=.08;
   expect(gimiBudgetAccountValue({...base,method:'growth',indexationRate:null},-1000,planning)).toBe(-1080);
-  planning.departmentRates.fireInstallation=.12;
-  expect(gimiBudgetAccountValue({...base,accountCode:'700001',group:'salesPurchases',department:'fireInstallation',method:'growth',indexationRate:null},1000,planning)).toBe(1120);
+  const revenue={...base,accountCode:'700001',group:'salesPurchases' as const,department:'fireInstallation' as const,method:'department' as const,indexationRate:null};
+  expect(gimiBudgetAccountValue(revenue,1000,planning,1120)).toBe(1120);
+  expect(gimiBudgetAccountValue({...revenue,method:'growth',indexationRate:-.05},1000,planning,1120)).toBe(950);
+  expect(gimiBudgetAccountValue({...revenue,method:'exception',exceptionAmount2027:100},1000,planning,1120)).toBe(1220);
+  expect(gimiBudgetAccountValue({...revenue,method:'exception',exceptionAmount2027:-200},1000,planning,1120)).toBe(920);
+});
+
+test('les hypothèses départementales calculent le CA puis répartissent les achats selon le poids 2026',()=>{
+  const planning=gimiBudgetAccountPlanningDefaults();planning.departmentRates.fireInstallation=.10;planning.departmentPurchaseRates.fireInstallation=.25;
+  const line=(id:string,accountCode:string):GimiBudgetAccountAssumption=>({id,sourceAccountId:id,accountCode,accountLabel:id,group:'salesPurchases',department:'fireInstallation',subcategory:'other',category:'other',method:'department',indexationRate:null,absolute2027:null,exceptionAmount2027:null,note:'',manual:false});
+  const lines=[line('revenue','700001'),line('purchase-a','600001'),line('purchase-b','600002')];
+  const source=(id:string,code:string,amount2026:number):GimiBudgetAccountSourceLine=>({id,code,label:id,group:'salesPurchases',suggestedDepartment:'fireInstallation',suggestedSubcategory:'other',suggestedCategory:'other',amount2025:null,amount2026});
+  const sources=[source('revenue','700001',1000),source('purchase-a','600001',-200),source('purchase-b','600002',-100)];
+  const values=gimiBudgetDepartmentDefaultValues(lines,sources,planning);
+  expect(values.get('revenue')).toBeCloseTo(1100,8);
+  expect(values.get('purchase-a')).toBeCloseTo(-183.333333,5);
+  expect(values.get('purchase-b')).toBeCloseTo(-91.666667,5);
+  planning.departmentPurchaseRates.fireInstallation=null;
+  const growthFallback=gimiBudgetDepartmentDefaultValues(lines,sources,planning);
+  expect(growthFallback.get('purchase-a')).toBeCloseTo(-220,8);
 });
