@@ -60,5 +60,10 @@ export function buildMarginAnalysis(report:ProfitLossReport, sections:ProfitLoss
   const revenue=makeBlock('revenue','Chiffre d’affaires',revenueSection.id),purchases=makeBlock('purchases','Marchandises',purchasesSection.id);
   const margin:MarginAnalysisBlock={key:'margin',label:'Marge brute',totals:emptyValues(),rows:revenue.rows.map((row,index)=>({...row,values:Object.fromEntries(report.years.map(y=>[String(y),row.values[y]+purchases.rows[index].values[y]])),accounts:[...row.accounts,...purchases.rows[index].accounts]}))};
   for(const y of report.years)margin.totals[y]=revenue.totals[y]+purchases.totals[y];
-  return {years:report.years,lastClosedMonth,extrapolatedYear:year,factor,blocks:[revenue,purchases,margin],generatedAt:report.generatedAt};
+  const purchaseAllocations=(report.lines.find(line=>line.key===purchasesSection.id)?.accounts??[]).map(account=>{
+    const assignment=assignmentById.get(account.id)??assignmentByCode.get(account.code),allocation=resolved.get(assignment?.analyticAllocationCodeId??'');
+    const valid=allocation&&departments.every(d=>Number.isFinite(allocation[d.key])&&allocation[d.key]>=0)&&Math.abs(departments.reduce((s,d)=>s+allocation[d.key],0)-100)<.001;
+    return {code:account.code,label:account.label,keyLabel:allocation?.label??null,basis:!valid?'missing' as const:allocation.basis??(headcountKey(allocation)?'headcount' as const:'fixed' as const),shares:valid?Object.fromEntries(departments.map(d=>[d.key,allocation[d.key]])):null};
+  });
+  return {years:report.years,lastClosedMonth,extrapolatedYear:year,factor,blocks:[revenue,purchases,margin],generatedAt:report.generatedAt,purchaseAllocations};
 }

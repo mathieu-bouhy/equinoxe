@@ -7,3 +7,16 @@ export function marginVisualData(report:MarginAnalysisReport,year:number){
  const totalRevenue=revenue?.totals[String(year)],totalMargin=margin?.totals[String(year)];
  return {year,priorYear,rows:rows.filter(r=>r.key!=='other'||[r.margin,r.priorMargin,r.revenue].some(v=>v!==null&&Math.abs(v)>.005)),totalRevenue:totalRevenue??null,totalMargin:totalMargin??null,totalRate:rate(totalMargin,totalRevenue),other:rows.find(r=>r.key==='other')};
 }
+
+/** Net expense retains the sign of credit balances. Never annualise an already extrapolated report. */
+export function purchaseRatioData(report:MarginAnalysisReport,year:number){
+ const revenue=report.blocks.find(b=>b.key==='revenue'),purchases=report.blocks.find(b=>b.key==='purchases');
+ const priorYear=report.years.includes(year-1)?year-1:null;
+ const ratio=(cost:number|null,ca:number|null)=>cost===null||ca===null||ca<=.005?null:cost/ca*100;
+ const rows=(purchases?.rows??[]).map(row=>{
+  const sales=revenue?.rows.find(r=>r.key===row.key),cost=row.values[year]===undefined?null:-row.values[year],ca=sales?.values[year]??null;
+  const priorCost=priorYear===null||row.values[priorYear]===undefined?null:-row.values[priorYear],priorCa=priorYear===null?null:sales?.values[priorYear]??null;
+  return {key:row.key,label:row.label,cost,revenue:ca,rate:ratio(cost,ca),priorCost,priorRate:ratio(priorCost,priorCa)};
+ });
+ return {year,priorYear,rows};
+}

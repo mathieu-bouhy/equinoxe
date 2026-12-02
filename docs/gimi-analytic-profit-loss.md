@@ -30,6 +30,14 @@ Les endpoints GET `/v1/companies/:id/profit-loss/analytic` et `/analytic/entries
 
 ## Vérifications
 
+### Lecture des taux d’achats dans l’analyse de marge
+
+Le graphique et les lignes de marchandises utilisent le coût net des achats du département, variations de stock comprises, divisé par son propre chiffre d’affaires. Le coût net est l’opposé du solde comptable signé : une charge donne un taux positif, un solde créditeur un taux négatif. Les montants comptables restent inchangés. Le détail des comptes de marchandises utilise le même dénominateur ; le total société utilise le CA société. Sans CA positif, le taux d’achats reste indisponible. CA et achats étant extrapolés par le même facteur, aucune nouvelle annualisation n’est appliquée au ratio.
+
+Un panneau en lecture seule expose les clés actuellement appliquées aux comptes de marchandises et leur contribution au coût de maintenance. Il signale les différences de répartition entre le matériel incendie (600100) et sa variation de stock (609400), ainsi que le caractère enregistré des clés fixes communes. Ces contrôles ne prouvent pas la consommation réelle d’un département et ne modifient ni les clés ni les hypothèses du budget 2027. Les consommables techniques demandent un inducteur opérationnel, et les stocks une identification de l’activité propriétaire.
+
+La valeur des biens commandés dans les SO liés est un prix de vente HT après remise, pas un coût d’achat. Une extraction ancienne ou partielle ne permet pas de certifier la clé d’achats actuelle. Les clés actuelles restent appliquées aux trois exercices ; aucune ventilation historique n’est inventée. Les éventuels manques d’OD de salaires doivent être signalés séparément pour les analyses de personnel/EBITDA ; ils n’entrent pas dans le numérateur des ratios d’achats.
+
 `bun run test`, `bun run typecheck`, `bun run build`.
 
 Tests isolés : conservation des sommes dans les trois modes, formules, affectation exclusive, coûts mensuels, périodes, erreurs, autorisations et révocation, pagination Odoo exclusivement en lecture, sélecteur et conservation du rapport global. Vérifications navigateur complémentaires : sélection multiple, changement d’onglet/mois, drilldowns, liens, absence de débordement sur mobile, colonnes égales et erreur Odoo intégrée.
