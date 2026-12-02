@@ -1,4 +1,4 @@
-import { buildingAnnualRent, gimiBudgetYears, type GimiBudgetPlan, type GimiBudgetProjection, type GimiBudgetProjectionLine, type ProfitLossReport } from '@equinoxe/shared';
+import { annualCarLeaseCost, bajomaAnnualCharge, buildingAnnualRent, gimiBudgetScenarioYears, gimiBudgetYears, hiringAnnualCost, salaryIncreaseAnnualCost, type GimiBudgetAccountTotals2027, type GimiBudgetPlan, type GimiBudgetProjection, type GimiBudgetProjectionLine, type GimiBudgetYear, type ProfitLossReport } from '@equinoxe/shared';
 
 type PrivateCompensationPoint={ebitda:number;compensation:number};
 
@@ -40,7 +40,7 @@ const privateCompensation=(ebitda:number)=>{
 
 const line=(key:string,label:string,kind:GimiBudgetProjectionLine['kind']='amount',emphasis?:GimiBudgetProjectionLine['emphasis']):GimiBudgetProjectionLine=>({key,label,kind,emphasis,values:{}});
 
-export function buildGimiBudgetProjection(plan:GimiBudgetPlan,options?:{baseline?:GimiBudgetProjectionBaseline;source?:GimiBudgetProjection['source']}):GimiBudgetProjection{
+export function buildGimiBudgetProjection(plan:GimiBudgetPlan,options?:{baseline?:GimiBudgetProjectionBaseline;source?:GimiBudgetProjection['source'];accountTotals?:GimiBudgetAccountTotals2027}):GimiBudgetProjection{
   const base=options?.baseline??reference2026,source=options?.source??'budget2026Reference';
   const years=[2026,...gimiBudgetYears],scenario=plan.scenarios[plan.selectedScenario],lines=[
     line('revenue',"Chiffre d'affaires",'amount','total'),
@@ -63,19 +63,58 @@ export function buildGimiBudgetProjection(plan:GimiBudgetPlan,options?:{baseline
   const baseValues:Record<string,number>={revenue:base.revenue,purchases:basePurchases,merchandise:base.merchandise,subcontracting:base.subcontracting,grossMargin:baseGross,grossMarginRate:baseGross/base.revenue,services:base.servicesExcludingBuildingAndPrivateFlow+base.privateFlow,building:base.building,payroll:base.payroll,operatingNet:base.operatingNet,ebitda:baseEbitda,ebitdaRate:baseEbitda/base.revenue,depreciation:base.depreciation,operatingResult:baseOperating,financial:base.financial,preTax:basePreTax,tax:baseTax,netResult:baseNet,operatingCashFlow:baseNet-base.depreciation};
   for(const [key,value] of Object.entries(baseValues))set(key,2026,value);
 
-  let previousRevenue=base.revenue;
-  for(const year of gimiBudgetYears){
-    const growth=scenario.values.growth[year]??0,revenue=previousRevenue*(1+growth),merchandise=-revenue*(scenario.values.purchasesRate[year]??0);
-    const subcontracting=-revenue*Math.abs(base.subcontracting/base.revenue),servicesBeforePrivate=-revenue*Math.abs(base.servicesExcludingBuildingAndPrivateFlow/base.revenue),building=-buildingAnnualRent(plan.building,year),payroll=-revenue*(scenario.values.payrollRate[year]??0),operatingNet=base.operatingNet*Math.pow(1.02,year-2026);
+  const projectYear=(year:number,revenue:number,merchandise:number,subcontracting:number,services:number,building:number,payroll:number,operatingNet:number,depreciation:number,financial:number)=>{
+    const purchases=merchandise+subcontracting,grossMargin=revenue+purchases,ebitda=grossMargin+services+building+payroll+operatingNet;
+    const operatingResult=ebitda+depreciation,preTax=operatingResult+financial,tax=-Math.max(0,preTax)*.25,netResult=preTax+tax;
+    const projected:Record<string,number>={revenue,purchases,merchandise,subcontracting,grossMargin,grossMarginRate:revenue===0?0:grossMargin/revenue,services,building,payroll,operatingNet,ebitda,ebitdaRate:revenue===0?0:ebitda/revenue,depreciation,operatingResult,financial,preTax,tax,netResult,operatingCashFlow:netResult-depreciation};
+    for(const [key,value] of Object.entries(projected))set(key,year,value);
+    return projected;
+  };
+
+  const detailWarnings:string[]=[];
+  let budget2027:Record<string,number>;
+  if(options?.accountTotals){
+    const totals=options.accountTotals;
+    if(totals.incompleteSalesPurchases)detailWarnings.push(`${totals.incompleteSalesPurchases} ligne(s) des comptes 70/71/60 ne sont pas encore valorisées et sont exclues du total 2027.`);
+    if(totals.incompleteOperating)detailWarnings.push(`${totals.incompleteOperating} ligne(s) des comptes 61/64/74 ne sont pas encore valorisées et sont exclues du total 2027.`);
+    const salaryAdditions=plan.hires.reduce((sum,item)=>sum+hiringAnnualCost(item,2027,plan.salaryIndexation),0)+plan.salaryIncreases.reduce((sum,item)=>sum+salaryIncreaseAnnualCost(item,2027,plan.salaryIndexation),0);
+    const carLeases=plan.hires.reduce((sum,item)=>sum+annualCarLeaseCost(item,2027,item.startDate),0)+plan.salaryIncreases.reduce((sum,item)=>sum+annualCarLeaseCost(item,2027,item.effectiveDate),0);
+    const services=totals.services-carLeases-bajomaAnnualCharge(plan.bajoma,2027);
+    budget2027=projectYear(2027,totals.revenue,totals.merchandise,totals.subcontracting,services,-buildingAnnualRent(plan.building,2027),base.payroll-salaryAdditions,totals.operatingNet,base.depreciation,base.financial);
+  }else{
+    detailWarnings.push('Les comptes détaillés Odoo ne sont pas disponibles : 2027 utilise provisoirement les hypothèses globales du scénario.');
+    const revenue=base.revenue*(1+(scenario.values.growth[2027]??0)),merchandise=-revenue*(scenario.values.purchasesRate[2027]??0);
+    const subcontracting=-revenue*Math.abs(base.subcontracting/base.revenue),servicesBeforePrivate=-revenue*Math.abs(base.servicesExcludingBuildingAndPrivateFlow/base.revenue),building=-buildingAnnualRent(plan.building,2027),payroll=-revenue*(scenario.values.payrollRate[2027]??0),operatingNet=base.operatingNet*1.02;
     const ebitdaBeforePrivate=revenue+merchandise+subcontracting+servicesBeforePrivate+building+payroll+operatingNet;
     let confidentialCharge=privateCompensation(ebitdaBeforePrivate);
     for(let iteration=0;iteration<8;iteration++)confidentialCharge=privateCompensation(ebitdaBeforePrivate-confidentialCharge);
-    const services=servicesBeforePrivate-confidentialCharge,purchases=merchandise+subcontracting,grossMargin=revenue+purchases,ebitda=grossMargin+services+building+payroll+operatingNet;
-    const depreciation=base.depreciation*(revenue/base.revenue),operatingResult=ebitda+depreciation,financial=base.financial,preTax=operatingResult+financial,tax=-Math.max(0,preTax)*.25,netResult=preTax+tax;
-    const projected:Record<string,number>={revenue,purchases,merchandise,subcontracting,grossMargin,grossMarginRate:grossMargin/revenue,services,building,payroll,operatingNet,ebitda,ebitdaRate:ebitda/revenue,depreciation,operatingResult,financial,preTax,tax,netResult,operatingCashFlow:netResult-depreciation};
-    for(const [key,value] of Object.entries(projected))set(key,year,value);
+    budget2027=projectYear(2027,revenue,merchandise,subcontracting,servicesBeforePrivate-confidentialCharge,building,payroll,operatingNet,base.depreciation*(revenue/base.revenue),base.financial);
+  }
+
+  let previousRevenue=budget2027.revenue;
+  const missingScenarioDrivers=new Set<string>();
+  const scenarioValue=(driver:'growth'|'purchasesRate'|'servicesRate'|'payrollRate',year:GimiBudgetYear)=>{
+    const direct=scenario.values[driver][year];
+    if(direct!==null&&direct!==undefined)return direct;
+    missingScenarioDrivers.add(`${driver}-${year}`);
+    for(let fallbackYear=year-1;fallbackYear>=2028;fallbackYear--){
+      const fallback=scenario.values[driver][fallbackYear as GimiBudgetYear];
+      if(fallback!==null&&fallback!==undefined)return fallback;
+    }
+    return 0;
+  };
+  for(const year of gimiBudgetScenarioYears){
+    const growth=scenarioValue('growth',year),revenue=previousRevenue*(1+growth),merchandise=-revenue*Math.abs(scenarioValue('purchasesRate',year));
+    const subcontracting=budget2027.revenue===0?0:-revenue*Math.abs(budget2027.subcontracting/budget2027.revenue),servicesBeforePrivate=-revenue*Math.abs(scenarioValue('servicesRate',year)),building=-buildingAnnualRent(plan.building,year),payroll=-revenue*Math.abs(scenarioValue('payrollRate',year)),operatingNet=budget2027.operatingNet*Math.pow(1.02,year-2027);
+    const ebitdaBeforePrivate=revenue+merchandise+subcontracting+servicesBeforePrivate+building+payroll+operatingNet;
+    let confidentialCharge=privateCompensation(ebitdaBeforePrivate);
+    for(let iteration=0;iteration<8;iteration++)confidentialCharge=privateCompensation(ebitdaBeforePrivate-confidentialCharge);
+    projectYear(year,revenue,merchandise,subcontracting,servicesBeforePrivate-confidentialCharge,building,payroll,operatingNet,budget2027.depreciation*(budget2027.revenue===0?1:revenue/budget2027.revenue),base.financial);
     previousRevenue=revenue;
   }
-  return {scenario:plan.selectedScenario,baseDate:plan.baseDate,source,sourceNote:source==='interimAnnualized'?`Situation comptable au ${plan.baseDate.split('-').reverse().join('/')} annualisée sur douze mois.`:'Référence Budget 2026 utilisée provisoirement : la situation intermédiaire Odoo n’est pas disponible dans cet environnement.',years,lines,generatedAt:new Date().toISOString()};
+  if(missingScenarioDrivers.size)detailWarnings.push(`${missingScenarioDrivers.size} hypothèse(s) globale(s) 2028–2037 ne sont pas renseignées ; la dernière valeur disponible est prolongée provisoirement.`);
+  const baseNote=source==='interimAnnualized'?`Base 2026 : situation comptable au ${plan.baseDate.split('-').reverse().join('/')} annualisée sur douze mois.`:'Base 2026 : référence Budget 2026 utilisée provisoirement.';
+  const detailNote=options?.accountTotals?'Budget 2027 construit à partir des onglets détaillés ; scénarios globaux appliqués de 2028 à 2037.':'Budget 2027 provisoire calculé sans les onglets détaillés.';
+  return {scenario:plan.selectedScenario,baseDate:plan.baseDate,source,sourceNote:`${baseNote} ${detailNote}`,detailWarnings,years,lines,generatedAt:new Date().toISOString()};
 }
 

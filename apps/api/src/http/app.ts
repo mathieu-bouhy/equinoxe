@@ -8,7 +8,7 @@ import { treasuryResponse } from './treasury';
 import { reportingDashboards } from '../services/dashboard-definitions';
 import { applyLonneuxPayrollCutoff } from '../services/lonneux-payroll-cutoff';
 import { userResponse, companyIdsFor } from './users';
-import { canAccessEquinox } from '@equinoxe/shared';
+import { canAccessEquinox, gimiBudgetAccountTotals2027 } from '@equinoxe/shared';
 import { companyAvailable } from '../services/company-availability';
 import { companyOdooResolver } from '../connectors/company-odoo';
 import { SoConsumablesRepository, type SoConsumablesStorage } from '../repositories/so-consumables';
@@ -53,7 +53,7 @@ export function createApp(store=new Store(config.dataDir,config.databaseUrl),aut
  if(budgetProjectionMatch&&method==='GET'){
    const company=await companyFor(user,budgetProjectionMatch[1]);if(!company)return secured(fail('FORBIDDEN','Accès à cette société refusé.',403));
    if(company.slug!=='gimi')return secured(fail('NOT_AVAILABLE','Le budget est disponible pour Gimi uniquement.',409));
-   const plan=await store.getGimiBudgetPlan(company.id);let baseline;
+   const plan=await store.getGimiBudgetPlan(company.id);let baseline,accountTotals;
    if(plan.useInterimBase){
      try{
        const [sections,subsections]=await Promise.all([store.pnlSections.read(),store.pnlSubsections.read()]),closedMonth=Number(plan.baseDate.slice(5,7));
@@ -61,7 +61,17 @@ export function createApp(store=new Store(config.dataDir,config.databaseUrl),aut
        baseline=gimiBudgetBaselineFromProfitLoss(extrapolateProfitLoss(actual,2026,closedMonth))??undefined;
      }catch(error){if(!(error instanceof ConnectorError))throw error;}
    }
-   return secured(json(buildGimiBudgetProjection(plan,{baseline,source:baseline?'interimAnnualized':'budget2026Reference'})));
+   try{
+     const setting=(await store.reportSettings.read()).find(row=>row.companyId===company.id);
+     if(setting){
+       const [salesPurchases,operating]=await Promise.all([
+         loadGimiBudgetAccounts(odooFor(company),setting.lastClosedMonth,'salesPurchases'),
+         loadGimiBudgetAccounts(odooFor(company),setting.lastClosedMonth,'operating'),
+       ]);
+       accountTotals=gimiBudgetAccountTotals2027(salesPurchases,operating,plan.accountPlanning);
+     }
+   }catch(error){if(!(error instanceof ConnectorError))throw error;}
+   return secured(json(buildGimiBudgetProjection(plan,{baseline,accountTotals,source:baseline?'interimAnnualized':'budget2026Reference'})));
  }
  const budgetAccountsMatch=path.match(/^\/v1\/companies\/([^/]+)\/budget-plan\/accounts$/);
  if(budgetAccountsMatch&&method==='GET'){
