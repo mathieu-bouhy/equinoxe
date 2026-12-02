@@ -70,3 +70,15 @@ test('les hypothèses départementales calculent le CA puis répartissent les ac
   const growthFallback=gimiBudgetDepartmentDefaultValues(lines,sources,planning);
   expect(growthFallback.get('purchase-a')).toBeCloseTo(-220,8);
 });
+
+test('le ratio achats sur CA fixe exactement le total des comptes 60 et conserve le signe des variations de stock',()=>{
+  const planning=gimiBudgetAccountPlanningDefaults();planning.departmentRates.fireInstallation=.20;planning.departmentPurchaseRates.fireInstallation=.34;
+  const line=(id:string,accountCode:string):GimiBudgetAccountAssumption=>({id,sourceAccountId:id,accountCode,accountLabel:id,group:'salesPurchases',department:'fireInstallation',subcategory:'other',category:'other',method:'department',indexationRate:null,absolute2027:null,exceptionAmount2027:null,note:'',manual:false});
+  const lines=[line('revenue','700001'),line('purchase','600001'),line('stock','609400')];
+  const source=(id:string,code:string,amount2026:number):GimiBudgetAccountSourceLine=>({id,code,label:id,group:'salesPurchases',suggestedDepartment:'fireInstallation',suggestedSubcategory:'other',suggestedCategory:'other',amount2025:null,amount2026});
+  const sources=[source('revenue','700001',5_000_000/1.2),source('purchase','600001',-2_000_000),source('stock','609400',300_000)];
+  const values=gimiBudgetDepartmentDefaultValues(lines,sources,planning);
+  expect(values.get('revenue')).toBeCloseTo(5_000_000,5);
+  expect(values.get('stock')).toBeGreaterThan(0);
+  expect((values.get('purchase')??0)+(values.get('stock')??0)).toBeCloseTo(-1_700_000,5);
+});
