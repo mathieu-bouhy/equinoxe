@@ -49,6 +49,26 @@ export interface GimiBudgetAccountSourceReport {
   accounts:GimiBudgetAccountSourceLine[];
 }
 
+export interface GimiBudgetDepartmentSummary {
+  department:GimiBudgetAccountDepartment;
+  revenue2027:number;
+  purchases2027:number;
+  grossMargin2027:number;
+  grossMarginRate:number|null;
+  incompleteLines:number;
+}
+
+export interface GimiBudgetAccountTotals2027 {
+  revenue:number;
+  merchandise:number;
+  subcontracting:number;
+  services:number;
+  rent:number;
+  operatingNet:number;
+  incompleteSalesPurchases:number;
+  incompleteOperating:number;
+}
+
 export const gimiBudgetAccountPlanningDefaults=():GimiBudgetAccountPlanning=>({
   departmentRates:{fireInstallation:null,fireMaintenance:null,intrusion:null,led:null,other:null},
   departmentPurchaseRates:{fireInstallation:null,fireMaintenance:null,intrusion:null,led:null,other:null},
@@ -56,6 +76,26 @@ export const gimiBudgetAccountPlanningDefaults=():GimiBudgetAccountPlanning=>({
   categoryGrowthRates:{rent:null,insurance:null,energy:null,maintenance:null,fees:null,vehicles:null,itTelecom:null,marketing:null,travel:null,temporaryStaff:null,taxes:null,losses:null,penalties:null,subsidies:null,recoveries:null,recharges:null,employeeContributions:null,operatingIncome:null,other:null},
   lines:[],
 });
+
+const normalizedMethod=(line:GimiBudgetAccountAssumption):GimiBudgetAccountMethod=>{
+  if(line.group==='salesPurchases'&&line.method==='pending')return 'department';
+  if(line.group==='salesPurchases'&&line.method==='indexation')return 'growth';
+  if(line.group==='operating'&&(line.method==='pending'||line.method==='indexation'&&line.indexationRate===null))return 'category';
+  if(line.group==='operating'&&line.method==='indexation')return 'growth';
+  return line.method;
+};
+
+export function gimiBudgetAccountLines(report:GimiBudgetAccountSourceReport,planning:GimiBudgetAccountPlanning):GimiBudgetAccountAssumption[]{
+  const savedBySource=new Map(planning.lines.filter(line=>line.group===report.group&&line.sourceAccountId).map(line=>[line.sourceAccountId,line]));
+  const sourceLines=report.accounts.map(source=>{
+    const saved=savedBySource.get(source.id);
+    if(saved)return {...saved,exceptionAmount2027:saved.exceptionAmount2027??null,method:normalizedMethod(saved)};
+    return {id:`odoo-${source.id}`,sourceAccountId:source.id,accountCode:source.code,accountLabel:source.label,group:report.group,
+      department:source.suggestedDepartment,subcategory:source.suggestedSubcategory,category:source.suggestedCategory,
+      method:report.group==='salesPurchases'?'department':'category',indexationRate:null,absolute2027:null,exceptionAmount2027:null,note:'',manual:false} satisfies GimiBudgetAccountAssumption;
+  });
+  return [...sourceLines,...planning.lines.filter(line=>line.group===report.group&&line.manual)];
+}
 
 export function gimiBudgetDepartmentDefaultValues(lines:GimiBudgetAccountAssumption[],sources:GimiBudgetAccountSourceLine[],planning:GimiBudgetAccountPlanning){
   const values=new Map<string,number|null>(),sourceById=new Map(sources.map(source=>[source.id,source]));
@@ -107,4 +147,52 @@ export function gimiBudgetAccountValue(line:GimiBudgetAccountAssumption,amount20
   if(amount2026===null)return null;
   const rate=line.indexationRate;
   return rate===null?null:amount2026*(1+rate);
+}
+
+export function gimiBudgetDepartmentSummaries(lines:GimiBudgetAccountAssumption[],sources:GimiBudgetAccountSourceLine[],planning:GimiBudgetAccountPlanning):GimiBudgetDepartmentSummary[]{
+  const departments:GimiBudgetAccountDepartment[]=['fireInstallation','fireMaintenance','intrusion','led','other'];
+  const sourceById=new Map(sources.map(source=>[source.id,source]));
+  const defaults=gimiBudgetDepartmentDefaultValues(lines,sources,planning);
+  return departments.map(department=>{
+    let revenue2027=0,purchases2027=0,incompleteLines=0;
+    for(const line of lines.filter(item=>item.group==='salesPurchases'&&item.department===department&&(item.accountCode.startsWith('7')||item.accountCode.startsWith('6')))){
+      const amount2026=sourceById.get(line.sourceAccountId??'')?.amount2026??null;
+      const value=gimiBudgetAccountValue(line,amount2026,planning,defaults.get(line.id)??null);
+      if(value===null){incompleteLines+=1;continue;}
+      if(line.accountCode.startsWith('7'))revenue2027+=value;
+      else purchases2027+=value;
+    }
+    const grossMargin2027=revenue2027+purchases2027;
+    return {department,revenue2027,purchases2027,grossMargin2027,grossMarginRate:revenue2027===0?null:grossMargin2027/revenue2027,incompleteLines};
+  });
+}
+
+export function gimiBudgetAccountTotals2027(salesPurchases:GimiBudgetAccountSourceReport,operating:GimiBudgetAccountSourceReport,planning:GimiBudgetAccountPlanning):GimiBudgetAccountTotals2027{
+  const salesLines=gimiBudgetAccountLines(salesPurchases,planning),operatingLines=gimiBudgetAccountLines(operating,planning);
+  const salesSourceById=new Map(salesPurchases.accounts.map(source=>[source.id,source]));
+  const operatingSourceById=new Map(operating.accounts.map(source=>[source.id,source]));
+  const defaults=gimiBudgetDepartmentDefaultValues(salesLines,salesPurchases.accounts,planning);
+  let revenue=0,merchandise=0,subcontracting=0,services=0,rent=0,operatingNet=0,incompleteSalesPurchases=0,incompleteOperating=0;
+  for(const line of salesLines){
+    if(!/^(60|7)/.test(line.accountCode))continue;
+    const amount2026=salesSourceById.get(line.sourceAccountId??'')?.amount2026??null;
+    const value=gimiBudgetAccountValue(line,amount2026,planning,defaults.get(line.id)??null);
+    if(value===null){incompleteSalesPurchases+=1;continue;}
+    if(line.accountCode.startsWith('7'))revenue+=value;
+    else if(line.accountCode.startsWith('603'))subcontracting+=value;
+    else merchandise+=value;
+  }
+  for(const line of operatingLines){
+    if(!/^(61|64|74)/.test(line.accountCode))continue;
+    const amount2026=operatingSourceById.get(line.sourceAccountId??'')?.amount2026??null;
+    const categoryRate=planning.categoryRates[line.category];
+    const defaultValue=amount2026===null||categoryRate===null?null:amount2026*(1+categoryRate);
+    const value=gimiBudgetAccountValue(line,amount2026,planning,defaultValue);
+    if(value===null){incompleteOperating+=1;continue;}
+    if(line.accountCode.startsWith('61')){
+      if(line.category==='rent')rent+=value;
+      else services+=value;
+    }else operatingNet+=value;
+  }
+  return {revenue,merchandise,subcontracting,services,rent,operatingNet,incompleteSalesPurchases,incompleteOperating};
 }

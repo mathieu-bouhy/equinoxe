@@ -2,6 +2,8 @@ import { Fragment, useMemo, useState } from 'react';
 import { Plus, Search, Trash2 } from 'lucide-react';
 import {
   gimiBudgetAccountValue,
+  gimiBudgetAccountLines,
+  gimiBudgetDepartmentSummaries,
   gimiBudgetDepartmentDefaultValues,
   type GimiBudgetAccountAssumption,
   type GimiBudgetAccountDepartment,
@@ -44,15 +46,9 @@ const methodOptions = (group: GimiBudgetAccountGroup): Array<[GimiBudgetAccountM
 
 export function GimiBudgetAccounts({ plan, report, group, editable, loading, error, onChange }: Props) {
   const [search, setSearch] = useState('');
-  const savedBySource = new Map(plan.accountPlanning.lines.filter(line => line.group === group && line.sourceAccountId).map(line => [line.sourceAccountId, line]));
-  const sourceLines = (report?.accounts ?? []).map(source => {
-    const saved = savedBySource.get(source.id);
-    if (saved) return { ...saved, exceptionAmount2027: saved.exceptionAmount2027 ?? null, method: group === 'salesPurchases' && saved.method === 'pending' ? 'department' as const : group === 'salesPurchases' && saved.method === 'indexation' ? 'growth' as const : group === 'operating' && (saved.method === 'pending' || saved.method === 'indexation' && saved.indexationRate === null) ? 'category' as const : group === 'operating' && saved.method === 'indexation' ? 'growth' as const : saved.method };
-    return { id: `odoo-${source.id}`, sourceAccountId: source.id, accountCode: source.code, accountLabel: source.label, group,
-      department: source.suggestedDepartment, subcategory: source.suggestedSubcategory, category: source.suggestedCategory,
-      method: group === 'salesPurchases' ? 'department' : 'category', indexationRate: null, absolute2027: null, exceptionAmount2027: null, note: '', manual: false } satisfies GimiBudgetAccountAssumption;
-  });
-  const manualLines = plan.accountPlanning.lines.filter(line => line.group === group && line.manual);
+  const allLines = report ? gimiBudgetAccountLines(report, plan.accountPlanning) : [];
+  const sourceLines = allLines.filter(line => !line.manual);
+  const manualLines = allLines.filter(line => line.manual);
   const sourceById = new Map((report?.accounts ?? []).map(line => [line.id, line]));
   const rows = useMemo(() => [...sourceLines, ...manualLines].sort((a, b) => {
     if (group === 'salesPurchases') {
@@ -104,6 +100,15 @@ export function GimiBudgetAccounts({ plan, report, group, editable, loading, err
   const defaultValue = (line: GimiBudgetAccountAssumption, amount2026: number | null) => group === 'salesPurchases'
     ? departmentDefaults.get(line.id)
     : amount2026 === null || plan.accountPlanning.categoryRates[line.category] === null ? null : amount2026 * (1 + plan.accountPlanning.categoryRates[line.category]!);
+  const departmentSummaries = useMemo(() => group === 'salesPurchases'
+    ? gimiBudgetDepartmentSummaries(rows, report?.accounts ?? [], plan.accountPlanning)
+    : [], [group, rows, report?.accounts, plan.accountPlanning]);
+  const totalSummary = useMemo(() => {
+    const revenue2027 = departmentSummaries.reduce((sum, item) => sum + item.revenue2027, 0);
+    const purchases2027 = departmentSummaries.reduce((sum, item) => sum + item.purchases2027, 0);
+    const grossMargin2027 = revenue2027 + purchases2027;
+    return { revenue2027, purchases2027, grossMargin2027, grossMarginRate: revenue2027 === 0 ? null : grossMargin2027 / revenue2027, incompleteLines: departmentSummaries.reduce((sum, item) => sum + item.incompleteLines, 0) };
+  }, [departmentSummaries]);
   const completed = rows.filter(line => {
     const amount2026 = sourceById.get(line.sourceAccountId ?? '')?.amount2026 ?? null;
     return gimiBudgetAccountValue(line, amount2026, plan.accountPlanning, defaultValue(line, amount2026)) !== null;
@@ -118,6 +123,10 @@ export function GimiBudgetAccounts({ plan, report, group, editable, loading, err
       <div><p className="eyebrow">Budget 2027 · comptes actifs Odoo</p><h2>{group === 'salesPurchases' ? 'Comptes 70, 71 et 60' : 'Comptes 61, 64 et 74'}</h2><p>{group === 'salesPurchases' ? 'Les revenus sont présentés avant les achats et regroupés par département. Le département reste modifiable ; la sous-catégorie est informative.' : 'Les charges et produits sont regroupés par nature. Les flux dirigeants confidentiels restent traités séparément. Chaque classement reste modifiable.'}</p></div>
       <div className="account-budget-status"><span>{completed} / {rows.length}</span><small>lignes calculables</small><span>Clôture {report.lastClosedMonth}</span><small>2026 extrapolé</small></div>
     </Card>
+    {group === 'salesPurchases' && <Card className="account-budget-summary">
+      <div className="card-title-row"><div><p className="eyebrow">Synthèse par département</p><h2>Résultat du budget 2027</h2><p>Somme des comptes 7* et 6* après application des hypothèses et des exceptions. Marge brute = CA + achats.</p></div></div>
+      <div className="budget-summary-wrap"><table className="budget-summary-table"><thead><tr><th>Département</th><th>CA 2027</th><th>Achats 2027</th><th>Marge brute 2027</th><th>Taux de marge</th></tr></thead><tbody>{departmentSummaries.map(item => <tr key={item.department}><td>{departmentLabels[item.department]}{item.incompleteLines > 0 && <small>{item.incompleteLines} ligne{item.incompleteLines > 1 ? 's' : ''} à compléter</small>}</td><td>{money.format(item.revenue2027)}</td><td>{money.format(item.purchases2027)}</td><td>{money.format(item.grossMargin2027)}</td><td>{item.grossMarginRate === null ? '—' : `${(item.grossMarginRate * 100).toFixed(1)} %`}</td></tr>)}<tr className="budget-summary-total"><td>Total Gimi{totalSummary.incompleteLines > 0 && <small>{totalSummary.incompleteLines} ligne{totalSummary.incompleteLines > 1 ? 's' : ''} à compléter</small>}</td><td>{money.format(totalSummary.revenue2027)}</td><td>{money.format(totalSummary.purchases2027)}</td><td>{money.format(totalSummary.grossMargin2027)}</td><td>{totalSummary.grossMarginRate === null ? '—' : `${(totalSummary.grossMarginRate * 100).toFixed(1)} %`}</td></tr></tbody></table></div>
+    </Card>}
     <Card className="account-budget-rates">
       <div className="card-title-row"><div><p className="eyebrow">Hypothèses générales</p><h2>{group === 'salesPurchases' ? 'CA, achats et marge par département' : '% de variation 2027 / Indexation des coûts 2027'}</h2><p>{group === 'salesPurchases' ? 'Ces hypothèses alimentent automatiquement les lignes laissées sur « Suivant hyp. département ».' : 'Ces taux alimentent automatiquement les lignes laissées sur « Suivant hyp. générale ».'}</p></div></div>
       {group === 'salesPurchases'

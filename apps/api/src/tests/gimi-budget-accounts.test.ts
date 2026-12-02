@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gimiBudgetAccountPlanningDefaults, gimiBudgetAccountValue, gimiBudgetDepartmentDefaultValues, type GimiBudgetAccountAssumption, type GimiBudgetAccountSourceLine } from '@equinoxe/shared';
+import { gimiBudgetAccountPlanningDefaults, gimiBudgetAccountTotals2027, gimiBudgetAccountValue, gimiBudgetDepartmentDefaultValues, gimiBudgetDepartmentSummaries, type GimiBudgetAccountAssumption, type GimiBudgetAccountSourceLine, type GimiBudgetAccountSourceReport } from '@equinoxe/shared';
 import type { OdooConnector } from '../connectors/odoo';
 import { loadGimiBudgetAccounts, suggestGimiBudgetCategory, suggestGimiBudgetDepartment, suggestGimiBudgetSalesSubcategory } from '../services/gimi-budget-accounts';
 
@@ -81,4 +81,34 @@ test('le ratio achats sur CA fixe exactement le total des comptes 60 et conserve
   expect(values.get('revenue')).toBeCloseTo(5_000_000,5);
   expect(values.get('stock')).toBeGreaterThan(0);
   expect((values.get('purchase')??0)+(values.get('stock')??0)).toBeCloseTo(-1_700_000,5);
+});
+
+test('la synthèse départementale additionne les comptes 7 et 6 après hypothèses et exceptions',()=>{
+  const planning=gimiBudgetAccountPlanningDefaults();planning.departmentRates.fireInstallation=.20;planning.departmentPurchaseRates.fireInstallation=.34;
+  const line=(id:string,accountCode:string):GimiBudgetAccountAssumption=>({id,sourceAccountId:id,accountCode,accountLabel:id,group:'salesPurchases',department:'fireInstallation',subcategory:'other',category:'other',method:'department',indexationRate:null,absolute2027:null,exceptionAmount2027:null,note:'',manual:false});
+  const revenue=line('revenue','700001'),purchase=line('purchase','600001'),exception={...line('exception','600002'),method:'exception' as const,exceptionAmount2027:-50_000};
+  const source=(id:string,code:string,amount2026:number):GimiBudgetAccountSourceLine=>({id,code,label:id,group:'salesPurchases',suggestedDepartment:'fireInstallation',suggestedSubcategory:'other',suggestedCategory:'other',amount2025:null,amount2026});
+  const summary=gimiBudgetDepartmentSummaries([revenue,purchase,exception],[source('revenue','700001',1_000_000),source('purchase','600001',-300_000),source('exception','600002',-100_000)],planning)[0];
+  expect(summary.revenue2027).toBeCloseTo(1_200_000,5);
+  expect(summary.purchases2027).toBeCloseTo(-458_000,5);
+  expect(summary.grossMargin2027).toBeCloseTo(742_000,5);
+  expect(summary.grossMarginRate).toBeCloseTo(.618333,5);
+  expect(summary.incompleteLines).toBe(0);
+});
+
+test('les totaux 2027 réconcilient les onglets 70/60 et 61/64/74',()=>{
+  const planning=gimiBudgetAccountPlanningDefaults();planning.departmentRates.fireInstallation=.10;planning.departmentPurchaseRates.fireInstallation=.25;
+  planning.categoryRates.rent=.03;planning.categoryRates.fees=.05;planning.categoryRates.taxes=.10;planning.categoryRates.operatingIncome=.02;
+  const source=(id:string,code:string,amount2026:number,group:'salesPurchases'|'operating',category:'rent'|'fees'|'taxes'|'operatingIncome'|'other'='other'):GimiBudgetAccountSourceLine=>({id,code,label:id,group,suggestedDepartment:'fireInstallation',suggestedSubcategory:code.startsWith('603')?'subcontracting':'other',suggestedCategory:category,amount2025:null,amount2026});
+  const report=(group:'salesPurchases'|'operating',accounts:GimiBudgetAccountSourceLine[]):GimiBudgetAccountSourceReport=>({group,lastClosedMonth:'2026-10',through:'2026-10-31',generatedAt:'',accounts});
+  const sales=report('salesPurchases',[source('revenue','700001',1000,'salesPurchases'),source('goods','600001',-200,'salesPurchases'),source('subcontracting','603001',-100,'salesPurchases')]);
+  const operating=report('operating',[source('rent','610001',-100,'operating','rent'),source('fees','611000',-200,'operating','fees'),source('taxes','640000',-50,'operating','taxes'),source('income','740000',20,'operating','operatingIncome')]);
+  const totals=gimiBudgetAccountTotals2027(sales,operating,planning);
+  expect(totals.revenue).toBeCloseTo(1100,8);
+  expect(totals.merchandise).toBeCloseTo(-183.333333,5);
+  expect(totals.subcontracting).toBeCloseTo(-91.666667,5);
+  expect(totals.services).toBeCloseTo(-210,8);
+  expect(totals.rent).toBeCloseTo(-103,8);
+  expect(totals.operatingNet).toBeCloseTo(-34.6,8);
+  expect(totals.incompleteSalesPurchases+totals.incompleteOperating).toBe(0);
 });

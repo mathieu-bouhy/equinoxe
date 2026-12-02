@@ -23,7 +23,7 @@ test('budget Gimi persistant, validé et protégé contre les écrasements concu
   expect(plan.debtForecast.cbc['2027']).toBe(330000);expect(plan.debtForecast.mbpGroupReference['2031']).toBe(149000);expect(plan.debtForecast.mbp1['2027']).toBeNull();
   expect(plan.directorCompensationSchedule).toBeUndefined();expect(plan.ebitdaReference).toBeUndefined();
   const projectionResponse=await call(`/v1/companies/${gimi.id}/budget-plan/projection`,'GET',undefined,cookie),projection=(await projectionResponse.json()).data;
-  expect(projectionResponse.status).toBe(200);expect(projection.years).toEqual([2026,2027,2028,2029,2030,2031,2032,2033,2034,2035,2036]);
+  expect(projectionResponse.status).toBe(200);expect(projection.years).toEqual([2026,2027,2028,2029,2030,2031,2032,2033,2034,2035,2036,2037]);
   expect(projection.source).toBe('budget2026Reference');expect(projection.sourceNote).toContain('provisoirement');
   expect(projection.lines.find((line:{key:string})=>line.key==='revenue').values['2027']).toBeCloseTo(8_012_000*1.12,2);
   expect(gimiBudgetProjectionIntegrity(projection).ok).toBe(true);

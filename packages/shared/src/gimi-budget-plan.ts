@@ -1,6 +1,7 @@
 import { gimiBudgetAccountPlanningDefaults, type GimiBudgetAccountPlanning } from './gimi-budget-accounts';
 
-export const gimiBudgetYears=[2027,2028,2029,2030,2031,2032,2033,2034,2035,2036] as const;
+export const gimiBudgetYears=[2027,2028,2029,2030,2031,2032,2033,2034,2035,2036,2037] as const;
+export const gimiBudgetScenarioYears=[2028,2029,2030,2031,2032,2033,2034,2035,2036,2037] as const;
 export type GimiBudgetYear=typeof gimiBudgetYears[number];
 export type GimiBudgetScenarioName='best'|'neutral'|'worst';
 export type GimiBudgetDepartment='fireInstallation'|'fireMaintenance'|'intrusion'|'led'|'shared';
@@ -130,7 +131,7 @@ export function bajomaAnnualCharge(bajoma:GimiBudgetPlan['bajoma'],year:GimiBudg
 
 export type GimiBudgetProjectionLineKind='amount'|'percentage';
 export interface GimiBudgetProjectionLine { key:string; label:string; kind:GimiBudgetProjectionLineKind; emphasis?:'subtotal'|'total'|'result'; values:Record<string,number> }
-export interface GimiBudgetProjection { scenario:GimiBudgetScenarioName; baseDate:string; source:'interimAnnualized'|'budget2026Reference'; sourceNote:string; years:number[]; lines:GimiBudgetProjectionLine[]; generatedAt:string }
+export interface GimiBudgetProjection { scenario:GimiBudgetScenarioName; baseDate:string; source:'interimAnnualized'|'budget2026Reference'; sourceNote:string; detailWarnings?:string[]; years:number[]; lines:GimiBudgetProjectionLine[]; generatedAt:string }
 
 export interface GimiBudgetProjectionIntegrity { ok:boolean; checkedYears:number[]; failures:string[] }
 
