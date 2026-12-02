@@ -80,11 +80,12 @@ export function gimiBudgetDepartmentDefaultValues(lines:GimiBudgetAccountAssumpt
       const value=values.get(line.id)??null;
       return value===null||total===null?null:total+value;
     },0);
-    const purchaseBase=purchaseLines.reduce((total,line)=>total+Math.abs(sourceById.get(line.sourceAccountId??'')?.amount2026??0),0);
+    const purchaseBase=purchaseLines.reduce((total,line)=>total+(sourceById.get(line.sourceAccountId??'')?.amount2026??0),0);
+    const purchaseBudget=revenueBudget===null?null:-Math.abs(revenueBudget)*purchaseRate;
     for(const line of purchaseLines){
       const amount2026=sourceById.get(line.sourceAccountId??'')?.amount2026??null;
-      const weight=amount2026===null||purchaseBase===0?null:Math.abs(amount2026)/purchaseBase;
-      values.set(line.id,revenueBudget===null||weight===null?null:-Math.abs(revenueBudget)*purchaseRate*weight);
+      const factor=amount2026===null||purchaseBase===0||purchaseBudget===null?null:purchaseBudget/purchaseBase;
+      values.set(line.id,amount2026===null||factor===null?null:amount2026*factor);
     }
   }
   return values;
