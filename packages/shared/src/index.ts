@@ -27,7 +27,8 @@ export interface ProfitLossLine { key:string; label:string; values:Record<string
 export interface ProfitLossReport { years:number[]; lines:ProfitLossLine[]; generatedAt:string; source:'odoo'; payrollCutoff?:{period:string;postingPeriod:string;amount:number;entries:Array<{id:number;date:string;move:string;code:string;accountId:string;accountLabel:string;label:string;debit:number;credit:number}>} }
 export interface MarginAnalysisRow { key:string; label:string; values:Record<string,number>; accounts:ProfitLossAccount[] }
 export interface MarginAnalysisBlock { key:'revenue'|'purchases'|'margin'; label:string; rows:MarginAnalysisRow[]; totals:Record<string,number> }
-export interface MarginAnalysisReport { years:number[]; lastClosedMonth:string; extrapolatedYear:number; factor:number; blocks:MarginAnalysisBlock[]; generatedAt:string }
+export interface MarginPurchaseAllocation { code:string; label:string; keyLabel:string|null; basis:'fixed'|'headcount'|'salary'|'vehicle'|'missing'; shares:Record<string,number>|null }
+export interface MarginAnalysisReport { years:number[]; lastClosedMonth:string; extrapolatedYear:number; factor:number; blocks:MarginAnalysisBlock[]; generatedAt:string; purchaseAllocations?:MarginPurchaseAllocation[] }
 export interface ProfitLossMonthlyReport { year:number; months:string[]; lines:Array<{key:string;label:string;values:Record<string,number>}>; generatedAt:string; source:'odoo' }
 export interface ReportSettings { companyId:string; lastClosedMonth:string; updatedAt:string }
 export interface ProfitLossPeriod { key:string; label:string; start:string; end:string }

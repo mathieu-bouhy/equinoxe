@@ -28,6 +28,8 @@ test('cinq départements ordonnés, clés mixtes, autres, charges signées et co
   for(const block of report.blocks)for(const y of report.years)expect(block.rows.reduce((sum,row)=>sum+row.values[y],0)).toBeCloseTo(block.totals[y],8);
   expect(source.lines[0].accounts![0].values[2026]).toBe(1000);
   expect(report.blocks[1].rows[4].accounts).toHaveLength(0);
+  expect(report.purchaseAllocations?.find(a=>a.code==='600100')).toEqual({code:'600100',label:'Achats',keyLabel:'Mixte',basis:'fixed',shares:{fireInstallation:60,fireMaintenance:40,intrusion:0,led:0}});
+  expect(report.purchaseAllocations?.find(a=>a.code==='600000')?.basis).toBe('missing');
 });
 test('annualise uniquement la dernière année et valide le mois',()=>{
   const report=buildMarginAnalysis(fixture(),sections,[],[],[],'2026-07');
