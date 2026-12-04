@@ -3,7 +3,7 @@ import { sortEmployees } from '@equinoxe/shared';
 import type { Store } from '../repositories/store';
 
 const endDate=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value=>{const date=new Date(`${value}T00:00:00Z`);return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;},'Date de fin invalide.').nullable();
-export const employeeAssignmentsSchema=z.object({assignments:z.array(z.object({employeeId:z.string(),analyticAllocationCodeId:z.string().nullable().optional(),endDate:endDate.optional(),expectedUpdatedAt:z.string().optional()})).max(1000)});
+export const employeeAssignmentsSchema=z.object({assignments:z.array(z.object({employeeId:z.string(),analyticAllocationCodeId:z.string().nullable().optional(),endDate:endDate.optional(),jointCommittee:z.enum(['cp200','cp14901']).nullable().optional(),expectedUpdatedAt:z.string().optional()})).max(1000)});
 export class EmployeeAssignmentError extends Error {constructor(message:string,public status=422){super(message);}}
 export async function saveEmployeeAssignments(store:Store,companyId:string,input:z.infer<typeof employeeAssignmentsSchema>){
   const validKeys=new Set((await store.analyticAllocationCodes.read()).filter(key=>key.companyId===companyId).map(key=>key.id));
@@ -21,7 +21,7 @@ export async function saveEmployeeAssignments(store:Store,companyId:string,input
     }
     const changes=new Map(input.assignments.map(item=>[item.employeeId,item])),now=new Date().toISOString();
     const values=employees.map(employee=>{const change=employee.companyId===companyId?changes.get(employee.id):undefined;if(!change)return employee;
-      return {...employee,...(change.endDate!==undefined?{endDate:change.endDate}:{}),...(change.analyticAllocationCodeId!==undefined?{analyticAllocationCodeId:change.analyticAllocationCodeId}:{}),updatedAt:now};});
+      return {...employee,...(change.endDate!==undefined?{endDate:change.endDate}:{}),...(change.jointCommittee!==undefined?{jointCommittee:change.jointCommittee}:{}),...(change.analyticAllocationCodeId!==undefined?{analyticAllocationCodeId:change.analyticAllocationCodeId}:{}),updatedAt:now};});
     return {values,result:sortEmployees(values.filter(employee=>employee.companyId===companyId))};
   });
 }

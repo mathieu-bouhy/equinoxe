@@ -1,4 +1,5 @@
 import { gimiBudgetAccountPlanningDefaults, type GimiBudgetAccountPlanning } from './gimi-budget-accounts';
+import type { EmployeeAnalyticAllocation } from './index';
 
 export const gimiBudgetYears=[2027,2028,2029,2030,2031,2032,2033,2034,2035,2036,2037] as const;
 export const gimiBudgetScenarioYears=[2028,2029,2030,2031,2032,2033,2034,2035,2036,2037] as const;
@@ -111,6 +112,43 @@ export function salaryIncreaseAnnualCost(increase:GimiBudgetSalaryIncrease,year:
   return Math.max(0,increase.count)*indexedBase*Math.max(0,increase.increaseRate)*dateFraction(year,increase.effectiveDate);
 }
 
+export interface EmployeeSalaryIndexationSummary {
+  baseByJointCommittee:Record<GimiBudgetJointCommittee,number>;
+  indexedIncrease:number;
+  missingCommitteeCount:number;
+  missingCommitteeBase:number;
+  missingSalaryCount:number;
+  missingRateCommittees:GimiBudgetJointCommittee[];
+}
+
+const activeMonthFraction=(employee:EmployeeAnalyticAllocation,year:number)=>{
+  const entryMonth=employee.entryDate?.slice(0,7)??null,endMonth=employee.endDate?.slice(0,7)??null;
+  let months=0;
+  for(let month=1;month<=12;month++){
+    const key=`${year}-${String(month).padStart(2,'0')}`;
+    if((!entryMonth||entryMonth<=key)&&(!endMonth||endMonth>=key))months++;
+  }
+  return months/12;
+};
+
+export function employeeSalaryIndexationSummary(employees:EmployeeAnalyticAllocation[],indexation:Record<GimiBudgetJointCommittee,number|null>,year=2027):EmployeeSalaryIndexationSummary{
+  const baseByJointCommittee:Record<GimiBudgetJointCommittee,number>={cp200:0,cp14901:0};
+  let indexedIncrease=0,missingCommitteeCount=0,missingCommitteeBase=0,missingSalaryCount=0;
+  const missingRateCommittees=new Set<GimiBudgetJointCommittee>();
+  for(const employee of employees){
+    const activeFraction=activeMonthFraction(employee,year);
+    if(activeFraction===0)continue;
+    if(employee.annualSalaryCost===null||!Number.isFinite(employee.annualSalaryCost)){missingSalaryCount++;continue;}
+    const base=Math.max(0,employee.annualSalaryCost)*activeFraction;
+    if(!employee.jointCommittee){missingCommitteeCount++;missingCommitteeBase+=base;continue;}
+    baseByJointCommittee[employee.jointCommittee]+=base;
+    const rate=indexation[employee.jointCommittee];
+    if(rate===null){missingRateCommittees.add(employee.jointCommittee);continue;}
+    indexedIncrease+=base*rate;
+  }
+  return {baseByJointCommittee,indexedIncrease,missingCommitteeCount,missingCommitteeBase,missingSalaryCount,missingRateCommittees:[...missingRateCommittees]};
+}
+
 export function buildingAnnualRent(building:GimiBudgetPlan['building'],year:GimiBudgetYear){
   const start=new Date(`${building.startDate}T00:00:00Z`);if(Number.isNaN(start.getTime()))return 0;
   const startYear=start.getUTCFullYear(),startMonth=start.getUTCMonth();let total=0;
@@ -130,14 +168,14 @@ export function bajomaAnnualCharge(bajoma:GimiBudgetPlan['bajoma'],year:GimiBudg
 }
 
 export type GimiBudgetProjectionLineKind='amount'|'percentage';
-export interface GimiBudgetProjectionLine { key:string; label:string; kind:GimiBudgetProjectionLineKind; emphasis?:'subtotal'|'total'|'result'; values:Record<string,number> }
+export interface GimiBudgetProjectionLine { key:string; label:string; kind:GimiBudgetProjectionLineKind; emphasis?:'subtotal'|'total'|'result'; hidden?:boolean; values:Record<string,number> }
 export interface GimiBudgetProjection { scenario:GimiBudgetScenarioName; baseDate:string; source:'interimAnnualized'|'budget2026Reference'; sourceNote:string; detailWarnings?:string[]; years:number[]; lines:GimiBudgetProjectionLine[]; generatedAt:string }
 
 export interface GimiBudgetProjectionIntegrity { ok:boolean; checkedYears:number[]; failures:string[] }
 
 export function gimiBudgetProjectionIntegrity(projection:GimiBudgetProjection):GimiBudgetProjectionIntegrity{
   const values=new Map(projection.lines.map(line=>[line.key,line.values])),failures:string[]=[];
-  const required=['revenue','purchases','merchandise','subcontracting','grossMargin','grossMarginRate','services','building','payroll','operatingNet','ebitda','ebitdaRate','depreciation','operatingResult','financial','preTax','tax','netResult','operatingCashFlow'];
+  const required=['revenue','purchases','merchandise','subcontracting','grossMargin','grossMarginRate','services','building','payroll','vehicles','operatingNet','ebitda','ebitdaRate','depreciation','operatingResult','financial','preTax','tax','netResult','operatingCashFlow'];
   for(const key of required)if(!values.has(key))failures.push(`Rubrique manquante : ${key}`);
   const close=(actual:number|undefined,expected:number,label:string,year:number)=>{
     const tolerance=Math.max(1,Math.abs(expected)*1e-9);
@@ -146,11 +184,11 @@ export function gimiBudgetProjectionIntegrity(projection:GimiBudgetProjection):G
   if(failures.length)return {ok:false,checkedYears:projection.years,failures};
   for(const year of projection.years){
     const key=String(year),get=(line:string)=>values.get(line)![key];
-    const revenue=get('revenue'),purchases=get('purchases'),merchandise=get('merchandise'),subcontracting=get('subcontracting'),grossMargin=get('grossMargin'),services=get('services'),building=get('building'),payroll=get('payroll'),operatingNet=get('operatingNet'),ebitda=get('ebitda'),depreciation=get('depreciation'),operatingResult=get('operatingResult'),financial=get('financial'),preTax=get('preTax'),tax=get('tax'),netResult=get('netResult');
+    const revenue=get('revenue'),purchases=get('purchases'),merchandise=get('merchandise'),subcontracting=get('subcontracting'),grossMargin=get('grossMargin'),services=get('services'),building=get('building'),payroll=get('payroll'),vehicles=get('vehicles'),operatingNet=get('operatingNet'),ebitda=get('ebitda'),depreciation=get('depreciation'),operatingResult=get('operatingResult'),financial=get('financial'),preTax=get('preTax'),tax=get('tax'),netResult=get('netResult');
     close(purchases,merchandise+subcontracting,'Achats',year);
-    close(grossMargin,revenue+purchases,'Marge brute',year);
+    close(grossMargin,revenue+merchandise,'Marge brute',year);
     close(get('grossMarginRate'),revenue===0?0:grossMargin/revenue,'Taux de marge brute',year);
-    close(ebitda,grossMargin+services+building+payroll+operatingNet,'EBITDA',year);
+    close(ebitda,grossMargin+subcontracting+services+building+payroll+vehicles+operatingNet,'EBITDA',year);
     close(get('ebitdaRate'),revenue===0?0:ebitda/revenue,'Taux EBITDA',year);
     close(operatingResult,ebitda+depreciation,'Résultat d’exploitation',year);
     close(preTax,operatingResult+financial,'Résultat avant impôts',year);

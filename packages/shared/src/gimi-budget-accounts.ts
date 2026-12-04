@@ -63,6 +63,8 @@ export interface GimiBudgetAccountTotals2027 {
   merchandise:number;
   subcontracting:number;
   services:number;
+  vehicles:number;
+  vehicles2026:number;
   rent:number;
   operatingNet:number;
   incompleteSalesPurchases:number;
@@ -172,7 +174,7 @@ export function gimiBudgetAccountTotals2027(salesPurchases:GimiBudgetAccountSour
   const salesSourceById=new Map(salesPurchases.accounts.map(source=>[source.id,source]));
   const operatingSourceById=new Map(operating.accounts.map(source=>[source.id,source]));
   const defaults=gimiBudgetDepartmentDefaultValues(salesLines,salesPurchases.accounts,planning);
-  let revenue=0,merchandise=0,subcontracting=0,services=0,rent=0,operatingNet=0,incompleteSalesPurchases=0,incompleteOperating=0;
+  let revenue=0,merchandise=0,subcontracting=0,services=0,vehicles=0,vehicles2026=0,rent=0,operatingNet=0,incompleteSalesPurchases=0,incompleteOperating=0;
   for(const line of salesLines){
     if(!/^(60|7)/.test(line.accountCode))continue;
     const amount2026=salesSourceById.get(line.sourceAccountId??'')?.amount2026??null;
@@ -191,8 +193,13 @@ export function gimiBudgetAccountTotals2027(salesPurchases:GimiBudgetAccountSour
     if(value===null){incompleteOperating+=1;continue;}
     if(line.accountCode.startsWith('61')){
       if(line.category==='rent')rent+=value;
+      else if(line.category==='vehicles'){
+        vehicles+=value;
+        const sourceAmount=operatingSourceById.get(line.sourceAccountId??'')?.amount2026;
+        if(sourceAmount!==null&&sourceAmount!==undefined)vehicles2026+=sourceAmount;
+      }
       else services+=value;
     }else operatingNet+=value;
   }
-  return {revenue,merchandise,subcontracting,services,rent,operatingNet,incompleteSalesPurchases,incompleteOperating};
+  return {revenue,merchandise,subcontracting,services,vehicles,vehicles2026,rent,operatingNet,incompleteSalesPurchases,incompleteOperating};
 }

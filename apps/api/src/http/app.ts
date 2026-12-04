@@ -55,6 +55,7 @@ export function createApp(store=new Store(config.dataDir,config.databaseUrl),aut
    const company=await companyFor(user,budgetProjectionMatch[1]);if(!company)return secured(fail('FORBIDDEN','Accès à cette société refusé.',403));
    if(company.slug!=='gimi')return secured(fail('NOT_AVAILABLE','Le budget est disponible pour Gimi uniquement.',409));
    const plan=await store.getGimiBudgetPlan(company.id);let baseline,accountTotals;
+   const employees=(await store.employeeAnalyticAllocations.read()).filter(row=>row.companyId===company.id);
    if(plan.useInterimBase){
      try{
        const [sections,subsections]=await Promise.all([store.pnlSections.read(),store.pnlSubsections.read()]),closedMonth=Number(plan.baseDate.slice(5,7));
@@ -72,7 +73,7 @@ export function createApp(store=new Store(config.dataDir,config.databaseUrl),aut
        accountTotals=gimiBudgetAccountTotals2027(salesPurchases,operating,plan.accountPlanning);
      }
    }catch(error){if(!(error instanceof ConnectorError))throw error;}
-   return secured(json(buildGimiBudgetProjection(plan,{baseline,accountTotals,source:baseline?'interimAnnualized':'budget2026Reference'})));
+   return secured(json(buildGimiBudgetProjection(plan,{baseline,accountTotals,employees,source:baseline?'interimAnnualized':'budget2026Reference'})));
  }
  const budgetAccountsMatch=path.match(/^\/v1\/companies\/([^/]+)\/budget-plan\/accounts$/);
  if(budgetAccountsMatch&&method==='GET'){

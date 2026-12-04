@@ -1,4 +1,4 @@
-import { annualCarLeaseCost, bajomaAnnualCharge, buildingAnnualRent, gimiBudgetScenarioYears, gimiBudgetYears, hiringAnnualCost, salaryIncreaseAnnualCost, type GimiBudgetAccountTotals2027, type GimiBudgetPlan, type GimiBudgetProjection, type GimiBudgetProjectionLine, type GimiBudgetYear, type ProfitLossReport } from '@equinoxe/shared';
+import { annualCarLeaseCost, bajomaAnnualCharge, buildingAnnualRent, employeeSalaryIndexationSummary, gimiBudgetScenarioYears, gimiBudgetYears, hiringAnnualCost, salaryIncreaseAnnualCost, type EmployeeAnalyticAllocation, type GimiBudgetAccountTotals2027, type GimiBudgetPlan, type GimiBudgetProjection, type GimiBudgetProjectionLine, type GimiBudgetYear, type ProfitLossReport } from '@equinoxe/shared';
 
 type PrivateCompensationPoint={ebitda:number;compensation:number};
 
@@ -38,17 +38,18 @@ const privateCompensation=(ebitda:number)=>{
   return lower.compensation+(upper.compensation-lower.compensation)*fraction;
 };
 
-const line=(key:string,label:string,kind:GimiBudgetProjectionLine['kind']='amount',emphasis?:GimiBudgetProjectionLine['emphasis']):GimiBudgetProjectionLine=>({key,label,kind,emphasis,values:{}});
+const line=(key:string,label:string,kind:GimiBudgetProjectionLine['kind']='amount',emphasis?:GimiBudgetProjectionLine['emphasis'],hidden=false):GimiBudgetProjectionLine=>({key,label,kind,emphasis,hidden,values:{}});
 
-export function buildGimiBudgetProjection(plan:GimiBudgetPlan,options?:{baseline?:GimiBudgetProjectionBaseline;source?:GimiBudgetProjection['source'];accountTotals?:GimiBudgetAccountTotals2027}):GimiBudgetProjection{
+export function buildGimiBudgetProjection(plan:GimiBudgetPlan,options?:{baseline?:GimiBudgetProjectionBaseline;source?:GimiBudgetProjection['source'];accountTotals?:GimiBudgetAccountTotals2027;employees?:EmployeeAnalyticAllocation[]}):GimiBudgetProjection{
   const base=options?.baseline??reference2026,source=options?.source??'budget2026Reference';
   const years=[2026,...gimiBudgetYears],scenario=plan.scenarios[plan.selectedScenario],lines=[
     line('revenue',"Chiffre d'affaires",'amount','total'),
-    line('purchases','Marchandises et achats','amount','subtotal'),
-    line('merchandise','Marchandises'),line('subcontracting','Sous-traitance'),
+    line('purchases','Marchandises et achats','amount',undefined,true),
+    line('merchandise','Marchandises et achats'),
     line('grossMargin','Marge brute','amount','total'),line('grossMarginRate','% marge brute','percentage'),
+    line('subcontracting','Sous-traitance'),
     line('services','Services et biens divers hors bâtiment'),line('building','Frais bâtiment'),
-    line('payroll','Rémunérations, charges sociales et pensions'),line('operatingNet','Produits - charges d’exploitation'),
+    line('payroll','Rémunérations, charges sociales et pensions'),line('vehicles','Frais de voitures'),line('operatingNet','Produits - charges d’exploitation'),
     line('ebitda','EBITDA','amount','result'),line('ebitdaRate','% EBITDA','percentage'),
     line('depreciation','Amortissements'),line('operatingResult','Résultat d’exploitation','amount','subtotal'),
     line('financial','Produits - charges financières'),line('preTax','Résultat net avant impôts','amount','total'),
@@ -57,16 +58,17 @@ export function buildGimiBudgetProjection(plan:GimiBudgetPlan,options?:{baseline
   ];
   const values=(key:string)=>lines.find(item=>item.key===key)!.values;
   const set=(key:string,year:number,value:number)=>{values(key)[String(year)]=value;};
-  const basePurchases=base.merchandise+base.subcontracting,baseGross=base.revenue+basePurchases;
-  const baseEbitda=baseGross+base.servicesExcludingBuildingAndPrivateFlow+base.building+base.privateFlow+base.payroll+base.operatingNet;
+  const baseVehicles=options?.accountTotals?.vehicles2026??0;
+  const basePurchases=base.merchandise+base.subcontracting,baseGross=base.revenue+base.merchandise,baseServices=base.servicesExcludingBuildingAndPrivateFlow+base.privateFlow-baseVehicles;
+  const baseEbitda=baseGross+base.subcontracting+baseServices+baseVehicles+base.building+base.payroll+base.operatingNet;
   const baseOperating=baseEbitda+base.depreciation,basePreTax=baseOperating+base.financial,baseTax=-Math.max(0,basePreTax)*.25,baseNet=basePreTax+baseTax;
-  const baseValues:Record<string,number>={revenue:base.revenue,purchases:basePurchases,merchandise:base.merchandise,subcontracting:base.subcontracting,grossMargin:baseGross,grossMarginRate:baseGross/base.revenue,services:base.servicesExcludingBuildingAndPrivateFlow+base.privateFlow,building:base.building,payroll:base.payroll,operatingNet:base.operatingNet,ebitda:baseEbitda,ebitdaRate:baseEbitda/base.revenue,depreciation:base.depreciation,operatingResult:baseOperating,financial:base.financial,preTax:basePreTax,tax:baseTax,netResult:baseNet,operatingCashFlow:baseNet-base.depreciation};
+  const baseValues:Record<string,number>={revenue:base.revenue,purchases:basePurchases,merchandise:base.merchandise,subcontracting:base.subcontracting,grossMargin:baseGross,grossMarginRate:baseGross/base.revenue,services:baseServices,building:base.building,payroll:base.payroll,vehicles:baseVehicles,operatingNet:base.operatingNet,ebitda:baseEbitda,ebitdaRate:baseEbitda/base.revenue,depreciation:base.depreciation,operatingResult:baseOperating,financial:base.financial,preTax:basePreTax,tax:baseTax,netResult:baseNet,operatingCashFlow:baseNet-base.depreciation};
   for(const [key,value] of Object.entries(baseValues))set(key,2026,value);
 
-  const projectYear=(year:number,revenue:number,merchandise:number,subcontracting:number,services:number,building:number,payroll:number,operatingNet:number,depreciation:number,financial:number)=>{
-    const purchases=merchandise+subcontracting,grossMargin=revenue+purchases,ebitda=grossMargin+services+building+payroll+operatingNet;
+  const projectYear=(year:number,revenue:number,merchandise:number,subcontracting:number,services:number,building:number,payroll:number,vehicles:number,operatingNet:number,depreciation:number,financial:number)=>{
+    const purchases=merchandise+subcontracting,grossMargin=revenue+merchandise,ebitda=grossMargin+subcontracting+services+building+payroll+vehicles+operatingNet;
     const operatingResult=ebitda+depreciation,preTax=operatingResult+financial,tax=-Math.max(0,preTax)*.25,netResult=preTax+tax;
-    const projected:Record<string,number>={revenue,purchases,merchandise,subcontracting,grossMargin,grossMarginRate:revenue===0?0:grossMargin/revenue,services,building,payroll,operatingNet,ebitda,ebitdaRate:revenue===0?0:ebitda/revenue,depreciation,operatingResult,financial,preTax,tax,netResult,operatingCashFlow:netResult-depreciation};
+    const projected:Record<string,number>={revenue,purchases,merchandise,subcontracting,grossMargin,grossMarginRate:revenue===0?0:grossMargin/revenue,services,building,payroll,vehicles,operatingNet,ebitda,ebitdaRate:revenue===0?0:ebitda/revenue,depreciation,operatingResult,financial,preTax,tax,netResult,operatingCashFlow:netResult-depreciation};
     for(const [key,value] of Object.entries(projected))set(key,year,value);
     return projected;
   };
@@ -77,10 +79,15 @@ export function buildGimiBudgetProjection(plan:GimiBudgetPlan,options?:{baseline
     const totals=options.accountTotals;
     if(totals.incompleteSalesPurchases)detailWarnings.push(`${totals.incompleteSalesPurchases} ligne(s) des comptes 70/71/60 ne sont pas encore valorisées et sont exclues du total 2027.`);
     if(totals.incompleteOperating)detailWarnings.push(`${totals.incompleteOperating} ligne(s) des comptes 61/64/74 ne sont pas encore valorisées et sont exclues du total 2027.`);
+    const salaryIndexation=employeeSalaryIndexationSummary(options.employees??[],plan.salaryIndexation,2027);
     const salaryAdditions=plan.hires.reduce((sum,item)=>sum+hiringAnnualCost(item,2027,plan.salaryIndexation),0)+plan.salaryIncreases.reduce((sum,item)=>sum+salaryIncreaseAnnualCost(item,2027,plan.salaryIndexation),0);
     const carLeases=plan.hires.reduce((sum,item)=>sum+annualCarLeaseCost(item,2027,item.startDate),0)+plan.salaryIncreases.reduce((sum,item)=>sum+annualCarLeaseCost(item,2027,item.effectiveDate),0);
-    const services=totals.services-carLeases-bajomaAnnualCharge(plan.bajoma,2027);
-    budget2027=projectYear(2027,totals.revenue,totals.merchandise,totals.subcontracting,services,-buildingAnnualRent(plan.building,2027),base.payroll-salaryAdditions,totals.operatingNet,base.depreciation,base.financial);
+    if(!options.employees?.length)detailWarnings.push("Aucun employé n'est disponible dans Répartition employés ; l'indexation de la base salariale 2026 n'est pas calculée.");
+    if(salaryIndexation.missingCommitteeCount)detailWarnings.push(`${salaryIndexation.missingCommitteeCount} employé(s), représentant ${Math.round(salaryIndexation.missingCommitteeBase).toLocaleString('fr-BE')} € de coût salarial annuel 2027, n'ont pas de commission paritaire et ne sont pas indexés.`);
+    if(salaryIndexation.missingSalaryCount)detailWarnings.push(`${salaryIndexation.missingSalaryCount} employé(s) n'ont pas de coût salarial annuel renseigné et sont exclus du calcul d'indexation.`);
+    if(salaryIndexation.missingRateCommittees.length)detailWarnings.push(`Le taux d'indexation ${salaryIndexation.missingRateCommittees.join(' / ')} n'est pas renseigné ; les salariés concernés ne sont pas indexés.`);
+    const services=totals.services-bajomaAnnualCharge(plan.bajoma,2027),vehicles=totals.vehicles-carLeases;
+    budget2027=projectYear(2027,totals.revenue,totals.merchandise,totals.subcontracting,services,-buildingAnnualRent(plan.building,2027),base.payroll-salaryIndexation.indexedIncrease-salaryAdditions,vehicles,totals.operatingNet,base.depreciation,base.financial);
   }else{
     detailWarnings.push('Les comptes détaillés Odoo ne sont pas disponibles : 2027 utilise provisoirement les hypothèses globales du scénario.');
     const revenue=base.revenue*(1+(scenario.values.growth[2027]??0)),merchandise=-revenue*(scenario.values.purchasesRate[2027]??0);
@@ -88,7 +95,7 @@ export function buildGimiBudgetProjection(plan:GimiBudgetPlan,options?:{baseline
     const ebitdaBeforePrivate=revenue+merchandise+subcontracting+servicesBeforePrivate+building+payroll+operatingNet;
     let confidentialCharge=privateCompensation(ebitdaBeforePrivate);
     for(let iteration=0;iteration<8;iteration++)confidentialCharge=privateCompensation(ebitdaBeforePrivate-confidentialCharge);
-    budget2027=projectYear(2027,revenue,merchandise,subcontracting,servicesBeforePrivate-confidentialCharge,building,payroll,operatingNet,base.depreciation*(revenue/base.revenue),base.financial);
+    budget2027=projectYear(2027,revenue,merchandise,subcontracting,servicesBeforePrivate-confidentialCharge,building,payroll,0,operatingNet,base.depreciation*(revenue/base.revenue),base.financial);
   }
 
   let previousRevenue=budget2027.revenue;
@@ -105,11 +112,11 @@ export function buildGimiBudgetProjection(plan:GimiBudgetPlan,options?:{baseline
   };
   for(const year of gimiBudgetScenarioYears){
     const growth=scenarioValue('growth',year),revenue=previousRevenue*(1+growth),merchandise=-revenue*Math.abs(scenarioValue('purchasesRate',year));
-    const subcontracting=budget2027.revenue===0?0:-revenue*Math.abs(budget2027.subcontracting/budget2027.revenue),servicesBeforePrivate=-revenue*Math.abs(scenarioValue('servicesRate',year)),building=-buildingAnnualRent(plan.building,year),payroll=-revenue*Math.abs(scenarioValue('payrollRate',year)),operatingNet=budget2027.operatingNet*Math.pow(1.02,year-2027);
-    const ebitdaBeforePrivate=revenue+merchandise+subcontracting+servicesBeforePrivate+building+payroll+operatingNet;
+    const subcontracting=budget2027.revenue===0?0:-revenue*Math.abs(budget2027.subcontracting/budget2027.revenue),servicePool=-revenue*Math.abs(scenarioValue('servicesRate',year)),serviceBase=Math.abs(budget2027.services)+Math.abs(budget2027.vehicles),vehicleShare=serviceBase===0?0:Math.min(1,Math.abs(budget2027.vehicles)/serviceBase),vehicles=servicePool*vehicleShare,servicesBeforePrivate=servicePool-vehicles,building=-buildingAnnualRent(plan.building,year),payroll=-revenue*Math.abs(scenarioValue('payrollRate',year)),operatingNet=budget2027.operatingNet*Math.pow(1.02,year-2027);
+    const ebitdaBeforePrivate=revenue+merchandise+subcontracting+servicesBeforePrivate+vehicles+building+payroll+operatingNet;
     let confidentialCharge=privateCompensation(ebitdaBeforePrivate);
     for(let iteration=0;iteration<8;iteration++)confidentialCharge=privateCompensation(ebitdaBeforePrivate-confidentialCharge);
-    projectYear(year,revenue,merchandise,subcontracting,servicesBeforePrivate-confidentialCharge,building,payroll,operatingNet,budget2027.depreciation*(budget2027.revenue===0?1:revenue/budget2027.revenue),base.financial);
+    projectYear(year,revenue,merchandise,subcontracting,servicesBeforePrivate-confidentialCharge,building,payroll,vehicles,operatingNet,budget2027.depreciation*(budget2027.revenue===0?1:revenue/budget2027.revenue),base.financial);
     previousRevenue=revenue;
   }
   if(missingScenarioDrivers.size)detailWarnings.push(`${missingScenarioDrivers.size} hypothèse(s) globale(s) 2028–2037 ne sont pas renseignées ; la dernière valeur disponible est prolongée provisoirement.`);

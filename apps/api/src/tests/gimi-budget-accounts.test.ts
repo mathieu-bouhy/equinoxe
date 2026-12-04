@@ -98,16 +98,18 @@ test('la synthèse départementale additionne les comptes 7 et 6 après hypothè
 
 test('les totaux 2027 réconcilient les onglets 70/60 et 61/64/74',()=>{
   const planning=gimiBudgetAccountPlanningDefaults();planning.departmentRates.fireInstallation=.10;planning.departmentPurchaseRates.fireInstallation=.25;
-  planning.categoryRates.rent=.03;planning.categoryRates.fees=.05;planning.categoryRates.taxes=.10;planning.categoryRates.operatingIncome=.02;
-  const source=(id:string,code:string,amount2026:number,group:'salesPurchases'|'operating',category:'rent'|'fees'|'taxes'|'operatingIncome'|'other'='other'):GimiBudgetAccountSourceLine=>({id,code,label:id,group,suggestedDepartment:'fireInstallation',suggestedSubcategory:code.startsWith('603')?'subcontracting':'other',suggestedCategory:category,amount2025:null,amount2026});
+  planning.categoryRates.rent=.03;planning.categoryRates.fees=.05;planning.categoryRates.vehicles=0;planning.categoryRates.taxes=.10;planning.categoryRates.operatingIncome=.02;
+  const source=(id:string,code:string,amount2026:number,group:'salesPurchases'|'operating',category:'rent'|'fees'|'vehicles'|'taxes'|'operatingIncome'|'other'='other'):GimiBudgetAccountSourceLine=>({id,code,label:id,group,suggestedDepartment:'fireInstallation',suggestedSubcategory:code.startsWith('603')?'subcontracting':'other',suggestedCategory:category,amount2025:null,amount2026});
   const report=(group:'salesPurchases'|'operating',accounts:GimiBudgetAccountSourceLine[]):GimiBudgetAccountSourceReport=>({group,lastClosedMonth:'2026-10',through:'2026-10-31',generatedAt:'',accounts});
   const sales=report('salesPurchases',[source('revenue','700001',1000,'salesPurchases'),source('goods','600001',-200,'salesPurchases'),source('subcontracting','603001',-100,'salesPurchases')]);
-  const operating=report('operating',[source('rent','610001',-100,'operating','rent'),source('fees','611000',-200,'operating','fees'),source('taxes','640000',-50,'operating','taxes'),source('income','740000',20,'operating','operatingIncome')]);
+  const operating=report('operating',[source('rent','610001',-100,'operating','rent'),source('fees','611000',-200,'operating','fees'),source('vehicles','612000',-80,'operating','vehicles'),source('taxes','640000',-50,'operating','taxes'),source('income','740000',20,'operating','operatingIncome')]);
   const totals=gimiBudgetAccountTotals2027(sales,operating,planning);
   expect(totals.revenue).toBeCloseTo(1100,8);
   expect(totals.merchandise).toBeCloseTo(-183.333333,5);
   expect(totals.subcontracting).toBeCloseTo(-91.666667,5);
   expect(totals.services).toBeCloseTo(-210,8);
+  expect(totals.vehicles).toBeCloseTo(-80,8);
+  expect(totals.vehicles2026).toBeCloseTo(-80,8);
   expect(totals.rent).toBeCloseTo(-103,8);
   expect(totals.operatingNet).toBeCloseTo(-34.6,8);
   expect(totals.incompleteSalesPurchases+totals.incompleteOperating).toBe(0);

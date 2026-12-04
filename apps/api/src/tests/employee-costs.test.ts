@@ -86,6 +86,8 @@ test('API : fin persistante, modification ciblée, dates invalides, concurrence 
     expect((await save({employeeId:'A',endDate:'2026-02-15',expectedUpdatedAt:'initial'})).status).toBe(200);
     const reopened=new Store(dir);expect((await reopened.employeeAnalyticAllocations.read())[0].endDate).toBe('2026-02-15');
     expect((await save({employeeId:'A',analyticAllocationCodeId:'installation'})).status).toBe(200);
+    expect((await save({employeeId:'A',jointCommittee:'cp14901'})).status).toBe(200);
+    expect((await store.employeeAnalyticAllocations.read())[0].jointCommittee).toBe('cp14901');
     expect((await store.employeeAnalyticAllocations.read())[0].endDate).toBe('2026-02-15');
     expect((await store.employeeAnalyticAllocations.read())[1].updatedAt).toBe('initial');
     for(const endDate of ['2026-02-30','2024-12-31'])expect((await save({employeeId:'A',endDate})).status).toBe(422);
