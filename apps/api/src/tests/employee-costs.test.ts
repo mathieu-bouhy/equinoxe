@@ -1,4 +1,15 @@
 import { expect, test } from 'bun:test';
+import {effectiveAllocationKeys} from '@equinoxe/shared';
+import {employeeSalaryIndexationSummary} from '@equinoxe/shared';
+
+test('indépendants : hors salaire et effectifs, voitures connues conservées sans faux zéro',()=>{
+ const people=[employee('A'),employee('B',{employmentType:'independent',annualSalaryCost:900000,annualCarCost:27000,entryDate:null,analyticAllocationCodeId:'installation'}),employee('C',{employmentType:'independent',annualSalaryCost:null,annualCarCost:null,entryDate:null})];
+ const salary=monthlyEmployeeCost(people,keys,'2026-01','salary');expect(salary.activeCount).toBe(1);expect(salary.globalTotal).toBe(1000);expect(salary.missingCostCount).toBe(0);expect(salary.missingEntryCount).toBe(0);
+ const vehicle=monthlyEmployeeCost(people,keys,'2026-01','vehicle');expect(vehicle.globalTotal).toBe(2450);expect(vehicle.departmentTotals.fireInstallation).toBe(2250);expect(vehicle.independentMissingCostCount).toBe(1);expect(vehicle.independentMissingEntryCount).toBe(1);expect(vehicle.missingCostCount).toBe(1);
+ const effective=effectiveAllocationKeys(keys,people);expect(effective.find(k=>k.id==='headcount')?.fireMaintenance).toBe(100);
+ const original=JSON.stringify(people);allocateAccountByMonthlyCost({'2026-01':-300},people,keys,'salary');expect(JSON.stringify(people)).toBe(original);
+ expect(employeeSalaryIndexationSummary(people,{cp200:.02,cp14901:.02}).missingSalaryCount).toBe(0);
+});
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,6 +119,9 @@ test('API : fin persistante, modification ciblée, dates invalides, concurrence 
     expect((await app(new Request(codesUrl,{method:'PUT',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({codes})}))).status).toBe(200);
     expect(await reopened.analyticAllocationCodes.read()).toHaveLength(keys.length);
     expect((await reopened.accountAnalyticAllocations.read())[0].analyticAllocationCodeId).toBe(vehicleKeyId(company.id));
+    const before=await reopened.employeeAnalyticAllocations.read();expect((await save({employeeId:'A',employmentType:'independent',expectedUpdatedAt:before[0].updatedAt})).status).toBe(200);
+    const after=await reopened.employeeAnalyticAllocations.read();expect(after[0].employmentType).toBe('independent');expect(after[0].annualSalaryCost).toBe(before[0].annualSalaryCost);expect(after[0].annualCarCost).toBe(before[0].annualCarCost);expect(after[1]).toEqual(before[1]);
+    expect((await save({employeeId:'A',employmentType:'other'})).status).toBe(422);
     expect((await app(new Request(codesUrl,{method:'PUT',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({codes:[{...keys[0],label:'Voiture'}]})}))).status).toBe(409);
     await store.users.mutate(users=>({values:users.map(user=>({...user,role:'viewer' as const})),result:null}));
     expect((await save({employeeId:'A',endDate:'2026-03-01'})).status).toBe(403);

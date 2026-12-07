@@ -1,5 +1,6 @@
 import { gimiBudgetAccountPlanningDefaults, type GimiBudgetAccountPlanning } from './gimi-budget-accounts';
 import type { EmployeeAnalyticAllocation } from './index';
+import {isPayrollEmployee} from './employee-cost-allocation';
 
 export const gimiBudgetYears=[2027,2028,2029,2030,2031,2032,2033,2034,2035,2036,2037] as const;
 export const gimiBudgetScenarioYears=[2028,2029,2030,2031,2032,2033,2034,2035,2036,2037] as const;
@@ -136,6 +137,7 @@ export function employeeSalaryIndexationSummary(employees:EmployeeAnalyticAlloca
   let indexedIncrease=0,missingCommitteeCount=0,missingCommitteeBase=0,missingSalaryCount=0;
   const missingRateCommittees=new Set<GimiBudgetJointCommittee>();
   for(const employee of employees){
+    if(!isPayrollEmployee(employee))continue;
     const activeFraction=activeMonthFraction(employee,year);
     if(activeFraction===0)continue;
     if(employee.annualSalaryCost===null||!Number.isFinite(employee.annualSalaryCost)){missingSalaryCount++;continue;}

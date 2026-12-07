@@ -66,7 +66,7 @@ const imported=await store.employeeAnalyticAllocations.mutate(current=>{
     const role=normalize(item.function??'');
     if(!analyticAllocationCodeId&&/(^| )electricien( |$)/.test(role))analyticAllocationCodeId=installationCode.id;
     else if(!analyticAllocationCodeId&&/(^| )technicien( |$)/.test(role))analyticAllocationCodeId=maintenanceCode.id;
-    const employee:EmployeeAnalyticAllocation={id:existing?.id??crypto.randomUUID(),companyId:company.id,sourceDocumentId:sourceDocument.id,sourceSheet:item.sourceSheet,sourceRow:item.sourceRow,firstName:item.firstName.trim(),lastName:item.lastName.trim(),fullName:`${item.firstName.trim()} ${item.lastName.trim()}`.trim(),entryDate:item.entryDate,endDate:existing?.endDate??null,function:item.function?.trim()||null,annualSalaryCost:item.annualSalaryCost,annualCarCost:item.annualCarCost,jointCommittee:existing?.jointCommittee??null,analyticAllocationCodeId,createdAt:existing?.createdAt??now,updatedAt:now};
+    const employee:EmployeeAnalyticAllocation={id:existing?.id??crypto.randomUUID(),companyId:company.id,sourceDocumentId:sourceDocument.id,sourceSheet:item.sourceSheet,sourceRow:item.sourceRow,firstName:item.firstName.trim(),lastName:item.lastName.trim(),fullName:`${item.firstName.trim()} ${item.lastName.trim()}`.trim(),entryDate:item.entryDate,endDate:existing?.endDate??null,function:item.function?.trim()||null,employmentType:existing?.employmentType,annualSalaryCost:item.annualSalaryCost,annualCarCost:item.annualCarCost,jointCommittee:existing?.jointCommittee??null,analyticAllocationCodeId,createdAt:existing?.createdAt??now,updatedAt:now};
     return employee;
   });
   return {values:[...current.filter(item=>item.companyId!==company.id),...employees],result:employees};
