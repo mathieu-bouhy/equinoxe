@@ -1,4 +1,4 @@
-import {allocationFields,employeePresent,withCostAllocationKeys,type AccountMonthlyAmounts,type BoardPresentationReport,type BoardYear,type BoardValues,type BoardDepartment,type BoardPayrollMonth,type EmployeeAnalyticAllocation,type ProfitLossLine,type ProfitLossSection} from '@equinoxe/shared';
+import {allocationFields,employeePresent,isPayrollEmployee,withCostAllocationKeys,type AccountMonthlyAmounts,type BoardPresentationReport,type BoardYear,type BoardValues,type BoardDepartment,type BoardPayrollMonth,type EmployeeAnalyticAllocation,type ProfitLossLine,type ProfitLossSection} from '@equinoxe/shared';
 import {accountShareResolver,type AllocationContext} from './analytic-profit-loss';
 import {accountSection,normalizeAllocationLabel} from './analytic-allocation';
 import type {OdooConnector} from '../connectors/odoo';
@@ -36,7 +36,7 @@ export function buildBoardPresentation(input:AllocationContext&{closed:string;se
    for(const month of months)departments.forEach((d,i)=>d[metric]+=(values[month]??0)*resolvers[i].resolve(a.id,a.code,month).share*factor);
   }
   for(const month of months){
-   let knownDirect=0,knownIndirect=0;const active=input.employees.filter(e=>employeePresent(e,month));
+   let knownDirect=0,knownIndirect=0;const active=input.employees.filter(e=>isPayrollEmployee(e)&&employeePresent(e,month));
    missingCosts=Math.max(missingCosts,active.filter(e=>e.annualSalaryCost===null||!Number.isFinite(e.annualSalaryCost)||(e.annualSalaryCost??0)<0).length);
    missingDates=Math.max(missingDates,active.filter(e=>!e.entryDate).length);
    for(const e of active){if(e.annualSalaryCost===null||!Number.isFinite(e.annualSalaryCost)||e.annualSalaryCost<0)continue;const n=e.annualSalaryCost/12;if(employeeCostKind(e,input.keys)==='direct')knownDirect+=n;else knownIndirect+=n;}

@@ -29,8 +29,10 @@ export function accountShareResolver(context:AllocationContext,selected:Allocati
       const cacheKey=`${key.basis}:${month}`;
       if(!monthly.has(cacheKey))monthly.set(cacheKey,monthlyEmployeeCost(context.employees,context.keys,month,key.basis));
       const cost=monthly.get(cacheKey)!;
-      if(cost.missingCostCount)warnings.add(`Clé ${key.label} : des coûts sont absents ; seule la base connue est utilisée.`);
-      if(cost.missingEntryCount)warnings.add('Certaines dates d’entrée sont absentes : présence supposée avant la date de fin éventuelle.');
+      if(cost.missingCostCount>cost.independentMissingCostCount)warnings.add(`Clé ${key.label} : des coûts salariés sont absents ; seule la base connue est utilisée.`);
+      if(cost.independentMissingCostCount)warnings.add(`Clé Voiture : ${cost.independentMissingCostCount} coût(s) véhicule d’indépendants à préciser. Aucun coût n’est inventé ; les honoraires restent en comptes 61.`);
+      if(cost.missingEntryCount>cost.independentMissingEntryCount)warnings.add('Certaines dates d’entrée de salariés sont absentes : présence supposée avant la date de fin éventuelle.');
+      if(cost.independentMissingEntryCount)warnings.add('Voitures d’indépendants : date de début de prise en charge GIMI à confirmer pour les coûts renseignés ; application sur les périodes sans date de début connue.');
       if(cost.globalTotal<=0)warnings.add(`Clé ${key.label} : sans base utilisable pour certains mois, les montants restent non répartis.`);
       return {share:selected.reduce((sum,field)=>sum+cost.shares[field],0),unallocated:cost.unallocatedShare,label:key.label};
     }
