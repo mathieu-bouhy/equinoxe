@@ -1,5 +1,8 @@
 // @ts-nocheck
 import { loadPartnerRankings } from '../services/partner-rankings';
+import { join } from 'node:path';
+import { feedbackResponse } from './feedback';
+import { FeedbackFileRepository, type FeedbackFileStorage } from '../repositories/feedback-files';
 import { loadBoardPresentation } from '../services/board-presentation';
 import { loadGimiCapex } from '../services/gimi-capex';
 import { loadLonneuxHistoricalCapex } from '../services/lonneux-capex';
@@ -28,7 +31,7 @@ import { accountSection, sortAccountAllocations } from '../services/analytic-all
 import { z } from 'zod'; import { config, production } from '../config'; import { GimiBudgetPlanConflictError, Store, gimiBudgetPlan, medipostBusinessPlanAssumptions } from '../repositories/store'; import { AuthService } from '../auth/service'; import { parseCookies, sign, verify } from '../auth/session'; import { OdooConnector, ConnectorError } from '../connectors/odoo'; import { extrapolateProfitLoss } from '../services/extrapolated-profit-loss'; import { applyHistoricalProfitLoss } from '../services/historical-profit-loss'; import { analysedFiles, toPublicUser, type Company, type HoursClient, type User } from '@equinoxe/shared';
 const json=(data:unknown,status=200,headers:HeadersInit={})=>new Response(JSON.stringify({data}),{status,headers:{'content-type':'application/json',...headers}}); const fail=(code:string,message:string,status:number)=>new Response(JSON.stringify({error:{code,message}}),{status,headers:{'content-type':'application/json'}}); const cookie=(value:string,expired=false,name="equinoxe_session")=>`${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${expired?0:config.ttlHours*3600}${config.secureCookies?'; Secure':''}`;
 const body=async(request:Request,schema:z.ZodTypeAny)=>{try{const parsed=schema.safeParse(await request.json()); return parsed.success?parsed:parsed;}catch{return {success:false,error:null} as const;}};
-export function createApp(store=new Store(config.dataDir,config.databaseUrl),auth=new AuthService(store),odoo=new OdooConnector(),cashHistory:CashHistoryStorage=new CashHistoryRepository(config.databaseUrl),soConsumables:SoConsumablesStorage=new SoConsumablesRepository(config.databaseUrl),odooFor=companyOdooResolver(odoo),sessionCookieName="equinoxe_session") { if(!/^[A-Za-z0-9_-]{1,64}$/.test(sessionCookieName))throw new Error("Nom de cookie invalide."); const ready=auth.bootstrap();
+export function createApp(store=new Store(config.dataDir,config.databaseUrl),auth=new AuthService(store),odoo=new OdooConnector(),cashHistory:CashHistoryStorage=new CashHistoryRepository(config.databaseUrl),soConsumables:SoConsumablesStorage=new SoConsumablesRepository(config.databaseUrl),odooFor=companyOdooResolver(odoo),sessionCookieName="equinoxe_session",feedbackFiles:FeedbackFileStorage=new FeedbackFileRepository(join(config.dataDir,'feedback-files'))) { if(!/^[A-Za-z0-9_-]{1,64}$/.test(sessionCookieName))throw new Error("Nom de cookie invalide."); const ready=auth.bootstrap();
  const userFor=async(request:Request):Promise<User|null>=>{const token=parseCookies(request)[sessionCookieName]; const session=await verify(token,config.authSecret); return session?auth.activeUser(session.sub):null;};
  const companyFor=async(user:User,id:string)=>{const company=(await store.companies.read()).find(c=>c.id===id&&companyAvailable(c,config.localEurodrillEnabled,production)); if(!company)return null; if(user.role==='admin')return company; return (await companyIdsFor(store,user)).includes(id)?company:null;};
  return async (request:Request):Promise<Response>=>{ await ready; const origin=request.headers.get('origin'); const cors:Record<string,string>=origin===config.origin?{'access-control-allow-origin':origin,'access-control-allow-credentials':'true','vary':'Origin'}:{}; if(request.method==='OPTIONS')return new Response(null,{headers:{...cors,'access-control-allow-methods':'GET,POST,PATCH,PUT,OPTIONS','access-control-allow-headers':'content-type'}}); const secured=(response:Response)=>{for(const[k,v]of Object.entries(cors))response.headers.set(k,v); response.headers.set('x-content-type-options','nosniff'); response.headers.set('x-frame-options','DENY'); return response;}; try { const url=new URL(request.url), path=url.pathname, method=request.method;
@@ -45,6 +48,18 @@ export function createApp(store=new Store(config.dataDir,config.databaseUrl),aut
    return secured(json(file));
  }
  const admin=()=>user.role==='admin'?null:fail('FORBIDDEN','Cette action nécessite un administrateur.',403);
+ const feedback=await feedbackResponse({request,user,store,files:feedbackFiles,canAccessPage:async(pagePath,context)=>{
+   if((pagePath==='/'&&context.pageId==='home')||(pagePath==='/compte'&&context.pageId==='account'))return true;
+   if(pagePath==='/suivi-des-heures'&&context.pageId==='time-tracking')return canAccessEquinox(user);
+   const companyMatch=pagePath.match(/^\/(societes|budget)\/([^/]+)(?:\/.*)?$/);
+   if(companyMatch&&context.pageId===(companyMatch[1]==='budget'?'budget':'company-reporting')){const company=(await store.companies.read()).find(item=>item.slug===companyMatch[2]);return Boolean(company&&await companyFor(user,company.id))}
+   const dossierMatch=pagePath.match(/^\/dossiers-analyses\/([^/]+)(?:\/.*)?$/);if(dossierMatch&&context.pageId==='dossier')return user.role==='admin'||user.analysisAccess.includes(dossierMatch[1]);
+   if(pagePath==='/administration/feedbacks'&&context.pageId==='admin-feedbacks')return user.role==='admin';
+   if(pagePath==='/administration/utilisateurs'&&context.pageId==='admin-users')return user.role==='admin';
+   if(pagePath==='/administration/integrations'&&context.pageId==='admin-integrations')return user.role==='admin';
+   if(/^\/administration\/configuration\/[^/]+\//.test(pagePath)&&context.pageId==='admin-company-config')return user.role==='admin';
+   return false;
+ }});if(feedback)return secured(feedback);
  if(path==='/v1/analysed-files/medipost/business-plan-assumptions'){
    if(user.role!=='admin'&&!user.analysisAccess.includes('medipost'))return secured(fail('FORBIDDEN','Accès au dossier Medipost refusé.',403));
    if(method==='GET')return secured(json(await store.getMedipostBusinessPlanAssumptions()));

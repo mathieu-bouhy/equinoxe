@@ -116,3 +116,4 @@ export * from './partner-rankings';
 export * from './gimi-budget-plan';
 export * from './gimi-budget-accounts';
 export * from './board-presentation';
+export * from './feedback';
