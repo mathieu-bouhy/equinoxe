@@ -91,9 +91,15 @@ test('API : fin persistante, modification ciblée, dates invalides, concurrence 
   try{
     const store=new Store(dir),auth=new AuthService(store);await auth.bootstrap();const company=(await store.companies.read()).find(c=>c.slug==='gimi')!;
     await store.analyticAllocationCodes.write(keys.map(key=>({...key,companyId:company.id})));
+    await store.spreadsheetSourceDocuments.write([{id:'listing-2026',companyId:company.id,kind:'employee-workbook',sourceUrl:'https://example.invalid/listing.xlsx',fileName:'listing.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',contentBase64:'',sha256:'fixture',sheetNames:['2026'],sheets:[],importedAt:'2026-12-10T00:00:00.000Z'}]);
     await store.employeeAnalyticAllocations.write([employee('A',{companyId:company.id}),employee('B',{companyId:company.id})]);
     const app=createApp(store,auth),login=await app(new Request('http://api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'admin@equinoxe.local',password:'change-me-now'})})),cookie=login.headers.get('set-cookie')!.split(';')[0],url=`http://api/v1/companies/${company.id}/employee-analytic-allocations`;
     const save=(item:object)=>app(new Request(url,{method:'PUT',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({assignments:[item]})}));
+    const add=(item:object)=>app(new Request(url,{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify(item)}));
+    const manual={firstName:'Claire',lastName:'Nouvelle',function:'Technicienne',employmentType:'employee',entryDate:'2026-12-01',annualSalaryCost:52000,annualCarCost:null,jointCommittee:'cp200',analyticAllocationCodeId:'installation'};
+    const added=await add(manual);expect(added.status).toBe(201);expect((await added.json()).data.find((item:any)=>item.fullName==='Claire Nouvelle')).toMatchObject({sourceSheet:'Ajout manuel',sourceRow:1,annualSalaryCost:52000,jointCommittee:'cp200',analyticAllocationCodeId:'installation'});
+    expect((await add(manual)).status).toBe(409);
+    expect((await add({...manual,firstName:'Clara',analyticAllocationCodeId:'unknown'})).status).toBe(422);
     expect((await save({employeeId:'A',endDate:'2026-02-15',expectedUpdatedAt:'initial'})).status).toBe(200);
     const reopened=new Store(dir);expect((await reopened.employeeAnalyticAllocations.read())[0].endDate).toBe('2026-02-15');
     expect((await save({employeeId:'A',analyticAllocationCodeId:'installation'})).status).toBe(200);
@@ -125,5 +131,6 @@ test('API : fin persistante, modification ciblée, dates invalides, concurrence 
     expect((await app(new Request(codesUrl,{method:'PUT',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({codes:[{...keys[0],label:'Voiture'}]})}))).status).toBe(409);
     await store.users.mutate(users=>({values:users.map(user=>({...user,role:'viewer' as const})),result:null}));
     expect((await save({employeeId:'A',endDate:'2026-03-01'})).status).toBe(403);
+    expect((await add({...manual,firstName:'Lectrice'})).status).toBe(403);
   }finally{await rm(dir,{recursive:true,force:true});}
 });

@@ -22,7 +22,7 @@ import { CashHistoryRepository, type CashHistoryStorage } from '../repositories/
 import { cashHistoryResponse } from './cash-history';
 import { analyticProfitLossResponse } from './analytic-profit-loss';
 import { withCostAllocationKeys, salaryKeyId, vehicleKeyId, sortEmployees, isMonthlyCostKey } from '@equinoxe/shared';
-import { employeeAssignmentsSchema, saveEmployeeAssignments, EmployeeAssignmentError } from '../services/employee-assignments';
+import { createManualEmployee, employeeAssignmentsSchema, manualEmployeeSchema, saveEmployeeAssignments, EmployeeAssignmentError } from '../services/employee-assignments';
 import { loadBalanceSheet } from '../services/balance-sheet';
 import { buildMarginAnalysis } from '../services/margin-analysis';
 import { buildGimiBudgetProjection, gimiBudgetBaselineFromProfitLoss } from '../services/gimi-budget-projection';
@@ -144,6 +144,9 @@ export function createApp(store=new Store(config.dataDir,config.databaseUrl),aut
    if(company.slug!=='gimi')return secured(fail('NOT_AVAILABLE','La répartition des employés est disponible pour Gimi uniquement.',409));
    const denied=admin();if(denied)return secured(denied);
    if(method==='GET')return secured(json(sortEmployees((await store.employeeAnalyticAllocations.read()).filter(row=>row.companyId===company.id))));
+   if(method==='POST'){const parsed=await body(request,manualEmployeeSchema);if(!parsed.success)return secured(fail('VALIDATION','Les informations du nouvel employé sont invalides.',422));
+     try{return secured(json(await createManualEmployee(store,company.id,parsed.data),201));}catch(error){if(error instanceof EmployeeAssignmentError)return secured(fail(error.status===409?'CONFLICT':'VALIDATION',error.message,error.status));throw error;}
+   }
    if(method==='PUT'){const parsed=await body(request,employeeAssignmentsSchema);if(!parsed.success)return secured(fail('VALIDATION','Date de fin ou affectation invalide.',422));
      try{return secured(json(await saveEmployeeAssignments(store,company.id,parsed.data)));}catch(error){if(error instanceof EmployeeAssignmentError)return secured(fail(error.status===409?'CONFLICT':'VALIDATION',error.message,error.status));throw error;}
    }
