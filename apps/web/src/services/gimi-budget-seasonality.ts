@@ -21,7 +21,7 @@ export function gimiBudgetSeasonality(report2025:ProfitLossMonthlyReport|undefin
   const revenue2025=monthlyValues(report2025,"Chiffre d’affaires"),revenue2026=monthlyValues(report2026,"Chiffre d’affaires"),gross2025=monthlyValues(report2025,'Marge brute'),gross2026=monthlyValues(report2026,'Marge brute');
   const closedMonths=Math.max(0,revenue2026.reduce((last,value,index)=>Math.abs(value)>.01?index+1:last,0));if(!closedMonths)return null;
   const revenueShares=shares(revenue2025,revenue2026,closedMonths),grossShares=shares(gross2025,gross2026,closedMonths);if(!revenueShares||!grossShares)return null;
-  const annualRevenue=projection.lines.find(line=>line.key==='revenue')?.values['2027'],annualGross=projection.lines.find(line=>line.key==='grossMargin')?.values['2027'];if(annualRevenue===undefined||annualGross===undefined)return null;
+  const annualRevenue=projection.lines.find(line=>line.key==='revenue')?.values['2027'],annualGross=projection.lines.find(line=>line.key==='grossMargin')?.values['2027'];if(annualRevenue===undefined||annualRevenue===null||annualGross===undefined||annualGross===null)return null;
   return revenueShares.map((revenueShare,index)=>{const grossMarginShare=grossShares[index],revenue=annualRevenue*revenueShare,grossMargin=annualGross*grossMarginShare;return {month:`2027-${String(index+1).padStart(2,'0')}`,revenueShare,grossMarginShare,revenue,grossMargin,grossMarginRate:Math.abs(revenue)<.01?null:grossMargin/revenue};});
 }
 

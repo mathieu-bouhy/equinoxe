@@ -25,7 +25,7 @@ import { withCostAllocationKeys, salaryKeyId, vehicleKeyId, sortEmployees, isMon
 import { createManualEmployee, employeeAssignmentsSchema, manualEmployeeSchema, saveEmployeeAssignments, EmployeeAssignmentError } from '../services/employee-assignments';
 import { loadBalanceSheet } from '../services/balance-sheet';
 import { buildMarginAnalysis } from '../services/margin-analysis';
-import { buildGimiBudgetProjection, gimiBudgetBaselineFromProfitLoss } from '../services/gimi-budget-projection';
+import { buildGimiBudgetProjection, gimiBudgetBaselineFromProfitLoss, gimiBudgetHistorical2025FromProfitLoss } from '../services/gimi-budget-projection';
 import { loadGimiBudgetAccounts } from '../services/gimi-budget-accounts';
 import { accountSection, sortAccountAllocations } from '../services/analytic-allocation';
 import { z } from 'zod'; import { config, production } from '../config'; import { GimiBudgetPlanConflictError, Store, gimiBudgetPlan, medipostBusinessPlanAssumptions } from '../repositories/store'; import { AuthService } from '../auth/service'; import { parseCookies, sign, verify } from '../auth/session'; import { OdooConnector, ConnectorError } from '../connectors/odoo'; import { extrapolateProfitLoss } from '../services/extrapolated-profit-loss'; import { applyHistoricalProfitLoss } from '../services/historical-profit-loss'; import { analysedFiles, toPublicUser, type Company, type HoursClient, type User } from '@equinoxe/shared';
@@ -69,11 +69,15 @@ export function createApp(store=new Store(config.dataDir,config.databaseUrl),aut
  if(budgetProjectionMatch&&method==='GET'){
    const company=await companyFor(user,budgetProjectionMatch[1]);if(!company)return secured(fail('FORBIDDEN','Accès à cette société refusé.',403));
    if(company.slug!=='gimi')return secured(fail('NOT_AVAILABLE','Le budget est disponible pour Gimi uniquement.',409));
-   const plan=await store.getGimiBudgetPlan(company.id);let baseline,accountTotals;
+   const plan=await store.getGimiBudgetPlan(company.id);let baseline,accountTotals,historicalReport;
    const employees=(await store.employeeAnalyticAllocations.read()).filter(row=>row.companyId===company.id);
+   const [sections,subsections]=await Promise.all([store.pnlSections.read(),store.pnlSubsections.read()]);
+   try{
+     historicalReport=await odooFor(company).getProfitLoss([2025],sections.filter(row=>row.companyId===company.id),subsections.filter(row=>row.companyId===company.id),false,'2025-12-31');
+   }catch(error){if(!(error instanceof ConnectorError))throw error;}
    if(plan.useInterimBase){
      try{
-       const [sections,subsections]=await Promise.all([store.pnlSections.read(),store.pnlSubsections.read()]),closedMonth=Number(plan.baseDate.slice(5,7));
+       const closedMonth=Number(plan.baseDate.slice(5,7));
        const actual=await odooFor(company).getProfitLoss([2026],sections.filter(row=>row.companyId===company.id),subsections.filter(row=>row.companyId===company.id),false,plan.baseDate);
        baseline=gimiBudgetBaselineFromProfitLoss(extrapolateProfitLoss(actual,2026,closedMonth))??undefined;
      }catch(error){if(!(error instanceof ConnectorError))throw error;}
@@ -88,7 +92,8 @@ export function createApp(store=new Store(config.dataDir,config.databaseUrl),aut
        accountTotals=gimiBudgetAccountTotals2027(salesPurchases,operating,plan.accountPlanning);
      }
    }catch(error){if(!(error instanceof ConnectorError))throw error;}
-   return secured(json(buildGimiBudgetProjection(plan,{baseline,accountTotals,employees,source:baseline?'interimAnnualized':'budget2026Reference'})));
+   const historical2025=historicalReport?gimiBudgetHistorical2025FromProfitLoss(historicalReport,accountTotals?.history2025):null;
+   return secured(json(buildGimiBudgetProjection(plan,{baseline,historical2025,accountTotals,employees,source:baseline?'interimAnnualized':'budget2026Reference'})));
  }
  const budgetAccountsMatch=path.match(/^\/v1\/companies\/([^/]+)\/budget-plan\/accounts$/);
  if(budgetAccountsMatch&&method==='GET'){

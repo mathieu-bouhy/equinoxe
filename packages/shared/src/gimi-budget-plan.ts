@@ -122,6 +122,12 @@ export interface EmployeeSalaryIndexationSummary {
   missingRateCommittees:GimiBudgetJointCommittee[];
 }
 
+export interface EmployeeDepartureAdjustmentSummary {
+  salaryReduction:number;
+  carReduction:number;
+  employeeCount:number;
+}
+
 const activeMonthFraction=(employee:EmployeeAnalyticAllocation,year:number)=>{
   const entryMonth=employee.entryDate?.slice(0,7)??null,endMonth=employee.endDate?.slice(0,7)??null;
   let months=0;
@@ -151,6 +157,23 @@ export function employeeSalaryIndexationSummary(employees:EmployeeAnalyticAlloca
   return {baseByJointCommittee,indexedIncrease,missingCommitteeCount,missingCommitteeBase,missingSalaryCount,missingRateCommittees:[...missingRateCommittees]};
 }
 
+/**
+ * Portion de la base annuelle 2026 à retirer du budget après une fin de contrat.
+ * Le mois de départ est inclus, conformément à la règle de présence analytique.
+ */
+export function employeeDepartureAdjustmentSummary(employees:EmployeeAnalyticAllocation[],year=2027):EmployeeDepartureAdjustmentSummary{
+  let salaryReduction=0,carReduction=0,employeeCount=0;
+  for(const employee of employees){
+    if(!isPayrollEmployee(employee)||!employee.endDate?.startsWith(`${year}-`))continue;
+    const inactiveFraction=1-activeMonthFraction(employee,year);
+    if(inactiveFraction<=0)continue;
+    employeeCount++;
+    if(employee.annualSalaryCost!==null&&Number.isFinite(employee.annualSalaryCost))salaryReduction+=Math.max(0,employee.annualSalaryCost)*inactiveFraction;
+    if(employee.annualCarCost!==null&&Number.isFinite(employee.annualCarCost))carReduction+=Math.max(0,employee.annualCarCost)*inactiveFraction;
+  }
+  return {salaryReduction,carReduction,employeeCount};
+}
+
 export function buildingAnnualRent(building:GimiBudgetPlan['building'],year:GimiBudgetYear){
   const start=new Date(`${building.startDate}T00:00:00Z`);if(Number.isNaN(start.getTime()))return 0;
   const startYear=start.getUTCFullYear(),startMonth=start.getUTCMonth();let total=0;
@@ -170,7 +193,7 @@ export function bajomaAnnualCharge(bajoma:GimiBudgetPlan['bajoma'],year:GimiBudg
 }
 
 export type GimiBudgetProjectionLineKind='amount'|'percentage';
-export interface GimiBudgetProjectionLine { key:string; label:string; kind:GimiBudgetProjectionLineKind; emphasis?:'subtotal'|'total'|'result'; hidden?:boolean; values:Record<string,number> }
+export interface GimiBudgetProjectionLine { key:string; label:string; kind:GimiBudgetProjectionLineKind; emphasis?:'subtotal'|'total'|'result'; hidden?:boolean; values:Record<string,number|null> }
 export interface GimiBudgetProjection { scenario:GimiBudgetScenarioName; baseDate:string; source:'interimAnnualized'|'budget2026Reference'; sourceNote:string; detailWarnings?:string[]; years:number[]; lines:GimiBudgetProjectionLine[]; generatedAt:string }
 
 export interface GimiBudgetProjectionIntegrity { ok:boolean; checkedYears:number[]; failures:string[] }
@@ -179,13 +202,17 @@ export function gimiBudgetProjectionIntegrity(projection:GimiBudgetProjection):G
   const values=new Map(projection.lines.map(line=>[line.key,line.values])),failures:string[]=[];
   const required=['revenue','purchases','merchandise','subcontracting','grossMargin','grossMarginRate','services','building','payroll','vehicles','operatingNet','ebitda','ebitdaRate','depreciation','operatingResult','financial','preTax','tax','netResult','operatingCashFlow'];
   for(const key of required)if(!values.has(key))failures.push(`Rubrique manquante : ${key}`);
-  const close=(actual:number|undefined,expected:number,label:string,year:number)=>{
+  const close=(actual:number|null|undefined,expected:number,label:string,year:number)=>{
     const tolerance=Math.max(1,Math.abs(expected)*1e-9);
-    if(actual===undefined||!Number.isFinite(actual)||Math.abs(actual-expected)>tolerance)failures.push(`${label} ${year}`);
+    if(typeof actual!=='number'||!Number.isFinite(actual)||Math.abs(actual-expected)>tolerance)failures.push(`${label} ${year}`);
   };
-  if(failures.length)return {ok:false,checkedYears:projection.years,failures};
+  if(failures.length)return {ok:false,checkedYears:[],failures};
+  const checkedYears:number[]=[];
   for(const year of projection.years){
-    const key=String(year),get=(line:string)=>values.get(line)![key];
+    const key=String(year);
+    if(required.some(line=>typeof values.get(line)![key]!=='number'))continue;
+    checkedYears.push(year);
+    const get=(line:string)=>values.get(line)![key] as number;
     const revenue=get('revenue'),purchases=get('purchases'),merchandise=get('merchandise'),subcontracting=get('subcontracting'),grossMargin=get('grossMargin'),services=get('services'),building=get('building'),payroll=get('payroll'),vehicles=get('vehicles'),operatingNet=get('operatingNet'),ebitda=get('ebitda'),depreciation=get('depreciation'),operatingResult=get('operatingResult'),financial=get('financial'),preTax=get('preTax'),tax=get('tax'),netResult=get('netResult');
     close(purchases,merchandise+subcontracting,'Achats',year);
     close(grossMargin,revenue+merchandise,'Marge brute',year);
@@ -197,7 +224,7 @@ export function gimiBudgetProjectionIntegrity(projection:GimiBudgetProjection):G
     close(netResult,preTax+tax,'Résultat net',year);
     close(get('operatingCashFlow'),netResult-depreciation,'Cash-flow opérationnel',year);
   }
-  return {ok:failures.length===0,checkedYears:projection.years,failures};
+  return {ok:failures.length===0,checkedYears,failures};
 }
 
 export interface GimiBudgetCashForecastYear {
