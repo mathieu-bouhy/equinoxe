@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bajomaAnnualCharge, buildingAnnualRent, gimiBudgetCashForecast, gimiBudgetPlanDefaults, gimiBudgetYears, hiringAnnualCost, type GimiBudgetProjection } from '@equinoxe/shared';
+import { bajomaAnnualCharge, buildingAnnualRent, gimiBudgetCashForecast, gimiBudgetInvestmentCapacity, gimiBudgetPlanDefaults, gimiBudgetYears, hiringAnnualCost, type GimiBudgetProjection } from '@equinoxe/shared';
 
 describe('calculs du budget Gimi',()=>{
   const plan=gimiBudgetPlanDefaults('gimi');
@@ -26,6 +26,7 @@ describe('calculs du budget Gimi',()=>{
     const projection={lines:[{key:'revenue',values:{2027:1000}},{key:'netResult',values:{2027:500}},{key:'depreciation',values:{2027:-100}}]} as GimiBudgetProjection;
     const year=gimiBudgetCashForecast(complete,projection,100)[0];
     expect(year.operatingCashFlow).toBe(600);expect(year.totalDebtRepayment).toBe(479000);expect(year.cashAfterDebt).toBe(-478400);expect(year.freeCashFlow).toBe(-478400);expect(year.closingCash).toBe(521600);
+    expect(gimiBudgetInvestmentCapacity(year)).toBe(-478400);
   });
   test('utilise les deux crédits MBP détaillés seulement après désactivation de la référence groupe',()=>{
     const detailed={...plan,companyId:'gimi',updatedAt:'',updatedByUserId:null,debtForecast:{...plan.debtForecast,useMbpGroupReference:false,mbp1:{...plan.debtForecast.mbp1,2027:50000},mbp2:{...plan.debtForecast.mbp2,2027:25000}}};

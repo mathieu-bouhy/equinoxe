@@ -48,6 +48,7 @@ test('le calcul 2027 conserve les signes et refuse les hypothèses incomplètes'
   const generalDefault=-1080;
   expect(gimiBudgetAccountValue({...base,method:'category',indexationRate:null},-1000,planning,generalDefault)).toBe(-1080);
   expect(gimiBudgetAccountValue({...base,method:'growth',indexationRate:.05},-1000,planning,generalDefault)).toBe(-1050);
+  expect(gimiBudgetAccountValue({...base,method:'revenueGrowth'},-1000,planning,generalDefault,-1094)).toBe(-1094);
   expect(gimiBudgetAccountValue({...base,method:'exception',exceptionAmount2027:-100},-1000,planning,generalDefault)).toBe(-1180);
   const revenue={...base,accountCode:'700001',group:'salesPurchases' as const,department:'fireInstallation' as const,method:'department' as const,indexationRate:null};
   expect(gimiBudgetAccountValue(revenue,1000,planning,1120)).toBe(1120);
@@ -113,4 +114,16 @@ test('les totaux 2027 réconcilient les onglets 70/60 et 61/64/74',()=>{
   expect(totals.rent).toBeCloseTo(-103,8);
   expect(totals.operatingNet).toBeCloseTo(-34.6,8);
   expect(totals.incompleteSalesPurchases+totals.incompleteOperating).toBe(0);
+});
+
+test('Suivant CA 2027 applique aux comptes 61, 64 et 74 la croissance globale calculée du CA',()=>{
+  const planning=gimiBudgetAccountPlanningDefaults();planning.departmentRates.fireInstallation=.094;planning.departmentPurchaseRates.fireInstallation=.30;
+  planning.lines=[{id:'fees',sourceAccountId:'fees',accountCode:'611000',accountLabel:'Honoraires',group:'operating',department:'other',subcategory:'other',category:'fees',method:'revenueGrowth',indexationRate:null,absolute2027:null,exceptionAmount2027:null,note:'',manual:false}];
+  const source=(id:string,code:string,amount2026:number,group:'salesPurchases'|'operating'):GimiBudgetAccountSourceLine=>({id,code,label:id,group,suggestedDepartment:'fireInstallation',suggestedSubcategory:'other',suggestedCategory:'fees',amount2025:amount2026,amount2026});
+  const report=(group:'salesPurchases'|'operating',accounts:GimiBudgetAccountSourceLine[]):GimiBudgetAccountSourceReport=>({group,lastClosedMonth:'2026-10',through:'2026-10-31',generatedAt:'',accounts});
+  const sales=report('salesPurchases',[source('revenue','700001',1_000_000,'salesPurchases'),source('purchase','600001',-300_000,'salesPurchases')]);
+  const operating=report('operating',[source('fees','611000',-100_000,'operating')]);
+  const totals=gimiBudgetAccountTotals2027(sales,operating,planning);
+  expect(totals.revenue).toBe(1_094_000);
+  expect(totals.services).toBeCloseTo(-109_400,8);
 });

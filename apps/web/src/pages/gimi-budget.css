@@ -25,7 +25,7 @@
 .budget-result-table tr.result-subtotal th,.budget-result-table tr.result-subtotal td{font-weight:550;background:var(--brand-tint)}
 .budget-result-table tr.result-total th,.budget-result-table tr.result-total td{font-weight:600;background:var(--brand-emphasis)}
 .budget-result-table tr.result-result th,.budget-result-table tr.result-result td{font-weight:650;background:var(--brand-emphasis);color:var(--brand-deep);border-top:2px solid var(--brand-accent)}
-.budget-result-table tr.ratio-row th,.budget-result-table tr.ratio-row td{background:var(--surface);font-weight:400}
+.budget-result-table tr.ratio-row th,.budget-result-table tr.ratio-row td{background:color-mix(in srgb,var(--border) 28%,var(--surface));font-weight:400}
 .seasonality-table thead th{font-weight:600}
 
 /* Lighter visual hierarchy across every Budget section. */
