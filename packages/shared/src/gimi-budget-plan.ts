@@ -247,6 +247,12 @@ export interface GimiBudgetCashForecastYear {
   capitalCoverage:number|null;
 }
 
+/** Capacité avant BFR et CAPEX : cash des résultats moins remboursements CBC et MBP. */
+export function gimiBudgetInvestmentCapacity(forecast:GimiBudgetCashForecastYear):number|null{
+  if(forecast.cbcRepayment===null||forecast.mbpRepayment===null)return null;
+  return forecast.operatingCashFlow-forecast.cbcRepayment-forecast.mbpRepayment;
+}
+
 export function gimiBudgetCashForecast(plan:GimiBudgetPlan,projection:GimiBudgetProjection,actualWorkingCapital2026:number|null):GimiBudgetCashForecastYear[]{
   const line=(key:string)=>projection.lines.find(item=>item.key===key)?.values??{};
   const net=line('netResult'),depreciation=line('depreciation'),revenue=line('revenue'),scenario=plan.scenarios[plan.selectedScenario].values;
