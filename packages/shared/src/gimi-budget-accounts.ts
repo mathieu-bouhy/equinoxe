@@ -72,6 +72,25 @@ export interface GimiBudgetAccountTotals2027 {
   history2025?:{vehicles:number;rent:number};
 }
 
+export type GimiBudgetSbdHistoryCategory=GimiBudgetOperatingCategory|'subcontracting';
+export interface GimiBudgetSbdHistoryRow {
+  category:GimiBudgetSbdHistoryCategory;
+  cost2025:number|null;
+  cost2026:number|null;
+  delta:number|null;
+}
+export interface GimiBudgetSbdHistoryAnalysis {
+  rows:GimiBudgetSbdHistoryRow[];
+  total2025:number|null;
+  total2026:number|null;
+  delta:number|null;
+  revenue2025:number|null;
+  revenue2026:number|null;
+  ratio2025:number|null;
+  ratio2026:number|null;
+  ratioDelta:number|null;
+}
+
 export const gimiBudgetAccountPlanningDefaults=():GimiBudgetAccountPlanning=>({
   departmentRates:{fireInstallation:null,fireMaintenance:null,intrusion:null,led:null,other:null},
   departmentPurchaseRates:{fireInstallation:null,fireMaintenance:null,intrusion:null,led:null,other:null},
@@ -213,4 +232,35 @@ export function gimiBudgetAccountTotals2027(salesPurchases:GimiBudgetAccountSour
     }else operatingNet+=value;
   }
   return {revenue,merchandise,subcontracting,services,vehicles,vehicles2026,rent,operatingNet,incompleteSalesPurchases,incompleteOperating,history2025:{vehicles:vehicles2025,rent:rent2025}};
+}
+
+export function gimiBudgetSbdHistoryAnalysis(salesPurchases:GimiBudgetAccountSourceReport,operating:GimiBudgetAccountSourceReport,planning:GimiBudgetAccountPlanning):GimiBudgetSbdHistoryAnalysis{
+  type Accumulator={cost2025:number;cost2026:number;missing2025:boolean;missing2026:boolean};
+  const grouped=new Map<GimiBudgetSbdHistoryCategory,Accumulator>();
+  const add=(category:GimiBudgetSbdHistoryCategory,amount2025:number|null,amount2026:number|null)=>{
+    const current=grouped.get(category)??{cost2025:0,cost2026:0,missing2025:false,missing2026:false};
+    if(amount2025===null)current.missing2025=true;else current.cost2025-=amount2025;
+    if(amount2026===null)current.missing2026=true;else current.cost2026-=amount2026;
+    grouped.set(category,current);
+  };
+  for(const source of salesPurchases.accounts.filter(item=>/^603/.test(item.code)))add('subcontracting',source.amount2025,source.amount2026);
+  const operatingSources=new Map(operating.accounts.map(source=>[source.id,source]));
+  for(const line of gimiBudgetAccountLines(operating,planning)){
+    if(line.manual||line.category==='vehicles'||!line.sourceAccountId||!/^(61|64|74)/.test(line.accountCode))continue;
+    const source=operatingSources.get(line.sourceAccountId);
+    if(source)add(line.category,source.amount2025,source.amount2026);
+  }
+  const rows=[...grouped.entries()].map(([category,value])=>{
+    const cost2025=value.missing2025?null:value.cost2025,cost2026=value.missing2026?null:value.cost2026;
+    return {category,cost2025,cost2026,delta:cost2025===null||cost2026===null?null:cost2026-cost2025};
+  });
+  const sum=(key:'cost2025'|'cost2026')=>rows.some(row=>row[key]===null)?null:rows.reduce((total,row)=>total+(row[key]??0),0);
+  const revenue=(key:'amount2025'|'amount2026')=>{
+    const accounts=salesPurchases.accounts.filter(source=>/^(70|71)/.test(source.code));
+    return !accounts.length||accounts.some(source=>source[key]===null)?null:accounts.reduce((total,source)=>total+(source[key]??0),0);
+  };
+  const total2025=sum('cost2025'),total2026=sum('cost2026'),revenue2025=revenue('amount2025'),revenue2026=revenue('amount2026');
+  const ratio2025=total2025===null||revenue2025===null||revenue2025===0?null:total2025/revenue2025;
+  const ratio2026=total2026===null||revenue2026===null||revenue2026===0?null:total2026/revenue2026;
+  return {rows,total2025,total2026,delta:total2025===null||total2026===null?null:total2026-total2025,revenue2025,revenue2026,ratio2025,ratio2026,ratioDelta:ratio2025===null||ratio2026===null?null:ratio2026-ratio2025};
 }

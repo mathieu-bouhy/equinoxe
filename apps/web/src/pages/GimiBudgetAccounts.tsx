@@ -1,10 +1,12 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Plus, Search, Trash2 } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   gimiBudgetAccountValue,
   gimiBudgetAccountLines,
   gimiBudgetDepartmentSummaries,
   gimiBudgetDepartmentDefaultValues,
+  gimiBudgetSbdHistoryAnalysis,
   type GimiBudgetAccountAssumption,
   type GimiBudgetAccountDepartment,
   type GimiBudgetAccountGroup,
@@ -13,6 +15,7 @@ import {
   type GimiBudgetOperatingCategory,
   type GimiBudgetPlan,
   type GimiBudgetSalesSubcategory,
+  type GimiBudgetSbdHistoryCategory,
 } from '@equinoxe/shared';
 import { Button, Card, ErrorState, Input, LoadingState, Select } from '../components/ui';
 
@@ -37,7 +40,12 @@ const categoryLabels: Record<GimiBudgetOperatingCategory, string> = {
   operatingIncome: 'Autres produits d’exploitation', other: 'Autres',
 };
 const categoryOrder = Object.keys(categoryLabels) as GimiBudgetOperatingCategory[];
+const sbdCategoryLabels: Record<GimiBudgetSbdHistoryCategory, string> = { subcontracting: 'Sous-traitance', ...categoryLabels };
 const money = new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+const compactNumber = new Intl.NumberFormat('fr-BE', { maximumFractionDigits: 0 });
+const signedCompactNumber = new Intl.NumberFormat('fr-BE', { maximumFractionDigits: 0, signDisplay: 'always' });
+const formatKeur = (value: number | null, signed = false) => value === null ? '—' : `${(signed ? signedCompactNumber : compactNumber).format(value / 1_000)} kEUR`;
+const formatRatio = (value: number | null, signed = false) => value === null ? '—' : `${(signed ? signedCompactNumber : compactNumber).format(value * 100)} ${signed ? 'pts' : '%'}`;
 
 type Props = { plan: GimiBudgetPlan; report?: GimiBudgetAccountSourceReport; salesReport?: GimiBudgetAccountSourceReport; group: GimiBudgetAccountGroup; editable: boolean; loading: boolean; error: boolean; onChange: (value: GimiBudgetPlan) => void };
 const methodOptions = (group: GimiBudgetAccountGroup, revenueGrowthRate: number | null): Array<[GimiBudgetAccountMethod, string]> => group === 'salesPurchases'
@@ -124,6 +132,29 @@ export function GimiBudgetAccounts({ plan, report, salesReport, group, editable,
     const amount2026 = sourceById.get(line.sourceAccountId ?? '')?.amount2026 ?? null;
     return gimiBudgetAccountValue(line, amount2026, plan.accountPlanning, defaultValue(line, amount2026), revenueGrowthValue(amount2026)) !== null;
   }).length;
+  const sbdHistory = useMemo(() => group === 'operating' && report && salesReport
+    ? gimiBudgetSbdHistoryAnalysis(salesReport, report, plan.accountPlanning)
+    : null, [group, report, salesReport, plan.accountPlanning]);
+  const sbdChart = useMemo(() => {
+    if (!sbdHistory) return [];
+    const complete = sbdHistory.rows.filter(row => row.delta !== null).sort((a, b) => Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0));
+    const top = complete.slice(0, 6).map(row => ({
+      name: sbdCategoryLabels[row.category],
+      cost2025: (row.cost2025 ?? 0) / 1_000,
+      cost2026: (row.cost2026 ?? 0) / 1_000,
+      delta: (row.delta ?? 0) / 1_000,
+    }));
+    if (complete.length > 6) {
+      const remainder = complete.slice(6).reduce((total, row) => ({
+        cost2025: total.cost2025 + (row.cost2025 ?? 0) / 1_000,
+        cost2026: total.cost2026 + (row.cost2026 ?? 0) / 1_000,
+        delta: total.delta + (row.delta ?? 0) / 1_000,
+      }), { cost2025: 0, cost2026: 0, delta: 0 });
+      top.push({ name: 'Autres postes', ...remainder });
+    }
+    return top;
+  }, [sbdHistory]);
+  const sbdRisingDrivers = useMemo(() => sbdHistory?.rows.filter(row => (row.delta ?? 0) > 0).sort((a, b) => (b.delta ?? 0) - (a.delta ?? 0)) ?? [], [sbdHistory]);
 
   if (loading) return <LoadingState />;
   if (error || !report) return <ErrorState message="Impossible de lire les comptes actifs dans Odoo." />;
@@ -134,6 +165,12 @@ export function GimiBudgetAccounts({ plan, report, salesReport, group, editable,
       <div><p className="eyebrow">Budget 2027 · comptes actifs Odoo</p><h2>{group === 'salesPurchases' ? 'Comptes 70, 71 et 60' : 'Comptes 61, 64 et 74'}</h2><p>{group === 'salesPurchases' ? 'Les revenus sont présentés avant les achats et regroupés par département. Le département reste modifiable ; la sous-catégorie est informative.' : 'Les charges et produits sont regroupés par nature. Les flux dirigeants confidentiels restent traités séparément. Chaque classement reste modifiable.'}</p></div>
       <div className="account-budget-status"><span>{completed} / {rows.length}</span><small>lignes calculables</small><span>Clôture {report.lastClosedMonth}</span><small>2026 extrapolé</small></div>
     </Card>
+    {group === 'operating' && sbdHistory && <Card className="account-sbd-analysis">
+      <div className="card-title-row"><div><p className="eyebrow">Lecture 2026 extrapolé vs 2025</p><h2>Quelles catégories expliquent la hausse des coûts sous marge brute ?</h2><p>Coûts nets des comptes 603, 61, 64 et 74, hors rémunérations et frais de voitures. Une contribution positive pèse sur l’EBITDA.</p></div></div>
+      <div className="sbd-analysis-kpis"><span><small>Coût net 2025</small><strong>{formatKeur(sbdHistory.total2025)}</strong><em>{formatRatio(sbdHistory.ratio2025)} du CA</em></span><span><small>Coût net 2026 E</small><strong>{formatKeur(sbdHistory.total2026)}</strong><em>{formatRatio(sbdHistory.ratio2026)} du CA</em></span><span className={(sbdHistory.delta ?? 0) > 0 ? 'unfavourable' : 'favourable'}><small>Évolution 2026 E / 2025</small><strong>{formatKeur(sbdHistory.delta, true)}</strong><em>{formatRatio(sbdHistory.ratioDelta, true)} du CA</em></span></div>
+      <div className="sbd-analysis-layout"><div><h3>Coûts nets par catégorie : 2025 vs 2026 E</h3><div className="sbd-analysis-chart" role="img" aria-label="Comparaison des coûts nets 2025 et 2026 extrapolé par catégorie, hors rémunérations et voitures"><ResponsiveContainer width="100%" height="100%"><BarChart data={sbdChart} layout="vertical" margin={{ top: 4, right: 28, bottom: 4, left: 8 }}><CartesianGrid horizontal={false} strokeDasharray="3 5" stroke="#e1ddd6"/><XAxis type="number" axisLine={false} tickLine={false} tick={{ fontSize: 10 }} tickFormatter={value => `${Number(value).toLocaleString('fr-BE', { maximumFractionDigits: 0 })}`}/><YAxis type="category" dataKey="name" width={175} axisLine={false} tickLine={false} tick={{ fontSize: 10 }}/><ReferenceLine x={0} stroke="#8c8278"/><Tooltip formatter={(value: number, name: string) => [`${compactNumber.format(value)} kEUR`, name]}/><Legend iconType="square" iconSize={8} wrapperStyle={{ fontSize: 11 }}/><Bar dataKey="cost2025" name="2025" fill="#b9b2aa" radius={[0, 3, 3, 0]} maxBarSize={12}/><Bar dataKey="cost2026" name="2026 extrapolé" fill="#b6533f" radius={[0, 3, 3, 0]} maxBarSize={12}/></BarChart></ResponsiveContainer></div><p className="report-note">Montants en kEUR. L’écart entre les deux barres mesure la contribution de chaque catégorie à l’évolution des coûts nets. Les produits 74 diminuent les coûts nets.</p></div><aside className="sbd-analysis-reading"><span>Principal facteur de hausse</span>{sbdRisingDrivers[0] ? <><strong>{sbdCategoryLabels[sbdRisingDrivers[0].category]}</strong><b>{formatKeur(sbdRisingDrivers[0].delta, true)}</b></> : <strong>Aucune hausse identifiée</strong>}<p>{sbdRisingDrivers.length > 1 ? <>Autres contributions défavorables : {sbdRisingDrivers.slice(1, 4).map(row => `${sbdCategoryLabels[row.category]} (${formatKeur(row.delta, true)})`).join(', ')}.</> : 'Les autres catégories compensent ou restent stables.'}</p></aside></div>
+      {(sbdHistory.total2025 === null || sbdHistory.total2026 === null) && <p className="budget-data-unavailable">Analyse partielle : au moins une catégorie contient une donnée historique indisponible.</p>}
+    </Card>}
     {group === 'salesPurchases' && <Card className="account-budget-summary">
       <div className="card-title-row"><div><p className="eyebrow">Synthèse par département</p><h2>Résultat du budget 2027</h2><p>Somme des comptes 7* et 6* après application des hypothèses et des exceptions. Marge brute = CA + achats.</p></div></div>
       <div className="budget-summary-wrap"><table className="budget-summary-table"><thead><tr><th>Département</th><th>CA 2027</th><th>Achats 2027</th><th>Marge brute 2027</th><th>Taux de marge</th></tr></thead><tbody>{departmentSummaries.map(item => <tr key={item.department}><td>{departmentLabels[item.department]}{item.incompleteLines > 0 && <small>{item.incompleteLines} ligne{item.incompleteLines > 1 ? 's' : ''} à compléter</small>}</td><td>{money.format(item.revenue2027)}</td><td>{money.format(item.purchases2027)}</td><td>{money.format(item.grossMargin2027)}</td><td>{item.grossMarginRate === null ? '—' : `${(item.grossMarginRate * 100).toFixed(1)} %`}</td></tr>)}<tr className="budget-summary-total"><td>Total Gimi{totalSummary.incompleteLines > 0 && <small>{totalSummary.incompleteLines} ligne{totalSummary.incompleteLines > 1 ? 's' : ''} à compléter</small>}</td><td>{money.format(totalSummary.revenue2027)}</td><td>{money.format(totalSummary.purchases2027)}</td><td>{money.format(totalSummary.grossMargin2027)}</td><td>{totalSummary.grossMarginRate === null ? '—' : `${(totalSummary.grossMarginRate * 100).toFixed(1)} %`}</td></tr></tbody></table></div>

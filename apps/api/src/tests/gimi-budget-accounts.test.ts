@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gimiBudgetAccountPlanningDefaults, gimiBudgetAccountTotals2027, gimiBudgetAccountValue, gimiBudgetDepartmentDefaultValues, gimiBudgetDepartmentSummaries, type GimiBudgetAccountAssumption, type GimiBudgetAccountSourceLine, type GimiBudgetAccountSourceReport } from '@equinoxe/shared';
+import { gimiBudgetAccountPlanningDefaults, gimiBudgetAccountTotals2027, gimiBudgetAccountValue, gimiBudgetDepartmentDefaultValues, gimiBudgetDepartmentSummaries, gimiBudgetSbdHistoryAnalysis, type GimiBudgetAccountAssumption, type GimiBudgetAccountSourceLine, type GimiBudgetAccountSourceReport } from '@equinoxe/shared';
 import type { OdooConnector } from '../connectors/odoo';
 import { loadGimiBudgetAccounts, suggestGimiBudgetCategory, suggestGimiBudgetDepartment, suggestGimiBudgetSalesSubcategory } from '../services/gimi-budget-accounts';
 
@@ -126,4 +126,20 @@ test('Suivant CA 2027 applique aux comptes 61, 64 et 74 la croissance globale ca
   const totals=gimiBudgetAccountTotals2027(sales,operating,planning);
   expect(totals.revenue).toBe(1_094_000);
   expect(totals.services).toBeCloseTo(-109_400,8);
+});
+
+test('l’analyse SBD explique la variation 2026 hors rémunérations et voitures',()=>{
+  const planning=gimiBudgetAccountPlanningDefaults();
+  const source=(id:string,code:string,amount2025:number,amount2026:number,group:'salesPurchases'|'operating',category:'rent'|'fees'|'vehicles'|'operatingIncome'|'other'='other'):GimiBudgetAccountSourceLine=>({id,code,label:id,group,suggestedDepartment:'fireInstallation',suggestedSubcategory:code.startsWith('603')?'subcontracting':'other',suggestedCategory:category,amount2025,amount2026});
+  const report=(group:'salesPurchases'|'operating',accounts:GimiBudgetAccountSourceLine[]):GimiBudgetAccountSourceReport=>({group,lastClosedMonth:'2026-10',through:'2026-10-31',generatedAt:'',accounts});
+  const sales=report('salesPurchases',[source('revenue','700001',1_000,1_200,'salesPurchases'),source('subcontracting','603001',-100,-120,'salesPurchases')]);
+  const operating=report('operating',[source('rent','610001',-100,-110,'operating','rent'),source('fees','611000',-200,-250,'operating','fees'),source('vehicles','612000',-80,-100,'operating','vehicles'),source('income','740000',20,30,'operating','operatingIncome')]);
+  const analysis=gimiBudgetSbdHistoryAnalysis(sales,operating,planning);
+  expect(analysis.total2025).toBe(380);
+  expect(analysis.total2026).toBe(450);
+  expect(analysis.delta).toBe(70);
+  expect(analysis.ratio2025).toBeCloseTo(.38,8);
+  expect(analysis.ratio2026).toBeCloseTo(.375,8);
+  expect(analysis.rows.find(row=>row.category==='fees')?.delta).toBe(50);
+  expect(analysis.rows.some(row=>row.category==='vehicles')).toBe(false);
 });
